@@ -1,13 +1,16 @@
 # NEXUS T8 — Identity & Permission Manager (Design)
 
-**Versão:** 1.1 (estado da implementação)
-**Atualizado:** 2026-11-20
+**Versão:** 1.3 (estado da implementação)
+**Atualizado:** 2026-11-22
 **Depende de:** T6 (autoridade Rust), T7 (host e rede)
 **Bloqueia:** T9 (API Gateway), T10 (Event Fabric multi-device), T11/T12 (dados e memória)
-**Status:** T8.1–T8.4 implementados no workspace (catálogo, validador, ADR 0023,
-`IdentityStore`, IPC de identidade e bootstrap/CLI do owner). T8.5–T8.9 estão
-pendentes. O ADR 0022 registra o baseline operacional do T7; a validação do
-host Acer continua pendente.
+**Status:** T8.1–T8.4 implementados no workspace. T8.5 está parcial: pairing
+P-256, rotação de refresh com prova da chave, detecção de reuse e access token
+opaco de 15 minutos com validação e recálculo de escopos já estão ligados à API
+local, IPC e Control Plane. Integração geral do device ao Execution Gate,
+T8.6–T8.7 e validação de restore continuam pendentes. T8.8 tem rotas locais
+owner-scoped e `/identity/self`; o painel ainda falta. O Control Plane continua
+opt-in e a validação do host Acer está pendente.
 
 ---
 
@@ -191,20 +194,29 @@ continua valendo **depois** da checagem de escopo: escopo não transforma
 ### 6.1 Sequência
 
 1. Owner autenticado cria uma sessão:
-   `POST /api/v1/identity/pairing` com `{role, label, constraints, ttl_s}`.
+   `POST /api/v1/identity/pairing` com
+   `{role_id, constraints, ttl_s}`.
    Resposta: `{session_id, secret, code, expires_at, qr_uri}`.
 2. O dispositivo lê o QR (segredo de 256 bits) ou digita o código.
-3. O dispositivo gera um par P-256 **não exportável**, assina
-   `session_id|nonce|timestamp` e envia
-   `POST /api/v1/identity/pair`.
-4. O daemon valida segredo/código, TTL, tentativas, assinatura e constraints;
-   em uma transação cria principal (`device`), `devices`, credencial
-   `device_key` + `refresh`, marca a sessão como `consumed` e emite
-   `identity.device.paired`.
-5. O dispositivo recebe `{principal_id, device_id, refresh_token}` e passa a
-   pedir access tokens em `POST /api/v1/identity/token`.
-6. A cada refresh, o dispositivo assina o token atual; o servidor rotaciona,
-   invalida o anterior e detecta reuse.
+3. O dispositivo gera um par P-256 **não exportável**, exporta a chave pública
+   SEC1 uncompressed e assina, com ECDSA/SHA-256, a mensagem canônica UTF-8:
+   `NEXUS-PAIR-V1\nsession_id\ncredential_hash\nnonce\ntimestamp_ms\npublic_key_hex`.
+   `credential_hash` é SHA-256 do segredo QR ou código; o dispositivo envia a
+   prova em `POST /api/v1/identity/pair`.
+4. O daemon valida hash, TTL, tentativas, janela temporal de dois minutos,
+   chave e assinatura; em uma transação cria principal (`device`), `devices`,
+   credencial `device_key` e refresh, e marca a sessão como `consumed`.
+   O IPC nunca recebe o segredo de pairing nem o refresh bruto. O evento
+   `identity.device.paired` contém IDs, sem credenciais.
+5. O dispositivo recebe `{principal_id, device_id, refresh_token}` e pede tokens
+   em `POST /api/v1/identity/token`, assinando a mensagem canônica UTF-8:
+   `NEXUS-REFRESH-V1\nrefresh_hash\nnonce\ntimestamp_ms\npublic_key_hex`.
+6. O daemon valida a chave vinculada ao device e rotaciona refresh/access em
+   uma transação. A repetição da mesma prova é recusada sem revogar a sessão;
+   uma prova nova com refresh já rotacionado revoga a família e o device.
+7. O dispositivo usa o access opaco por 15 minutos. Cada validação consulta o
+   daemon, verifica principal/device ativos e recalcula escopos efetivos; a rota
+   `/api/v1/identity/self` exige `identity.self.read`.
 
 ### 6.2 Ciclo de tokens
 
@@ -217,6 +229,13 @@ continua valendo **depois** da checagem de escopo: escopo não transforma
 
 Reuse de refresh rotacionado → `identity.credential.reuse_detected` + revogação
 da família + `identity.device.revoked`. É a resposta a token roubado.
+
+**Estado implementado:** pairing emite refresh `nxr_` com hash armazenado por
+30 dias. `POST /api/v1/identity/token` verifica PoP P-256, rota refresh e emite
+access `nxa_` por 15 minutos. O nonce é consumido no SQLite, o access é
+validado por lookup no daemon e recebe escopos efetivos recalculados. A API já
+autentica a rota de identidade própria do device; a autorização dos demais
+recursos pelo Execution Gate continua pendente.
 
 ### 6.3 Revogação
 
@@ -298,8 +317,8 @@ Matriz fail-closed:
 
 O T6 usa `data/databases/nexus_approvals.db`. O T8 adiciona um versionamento
 próprio do control-plane DB (`schema_migrations`; a versão 1 representa as
-tabelas do T6 e a versão 2 a identidade — não confundir com a migração 5 do
-event store Python). A implementação vive em
+tabelas do T6, a versão 2 a identidade e a versão 3 os nonces anti-replay —
+não confundir com a migração 5 do event store Python). A implementação vive em
 `core/nexus-daemon/src/control_schema.rs`; `ApprovalStore` e `IdentityStore`
 usam a mesma migração, e o catálogo é semeado na versão 2. DDL:
 
@@ -392,6 +411,13 @@ CREATE TABLE identity_meta (
   value TEXT NOT NULL
 );
 
+CREATE TABLE identity_proof_nonces (
+  nonce_hash TEXT PRIMARY KEY,
+  principal_id TEXT NOT NULL REFERENCES principals(id) ON DELETE CASCADE,
+  created_at REAL NOT NULL,
+  expires_at REAL NOT NULL
+);
+
 ALTER TABLE approvals ADD COLUMN principal_id TEXT;
 ALTER TABLE approvals ADD COLUMN device_id TEXT;
 ALTER TABLE approvals ADD COLUMN required_scope TEXT;
@@ -401,7 +427,7 @@ ALTER TABLE approvals ADD COLUMN decided_by_principal_id TEXT;
 Índices: `principals(kind,status)`, `credentials(principal_id,status)`,
 `credentials(family_id)`, índice único parcial em `credentials(secret_hash)`
 (permite detectar reuse sem impedir múltiplos hashes nulos) e
-`pairing_sessions(status,expires_at)`.
+`pairing_sessions(status,expires_at)`, `identity_proof_nonces(expires_at)`.
 
 ### 9.2 Regex/validação
 
@@ -428,8 +454,10 @@ ALTER TABLE approvals ADD COLUMN decided_by_principal_id TEXT;
 | POST | `/api/v1/identity/pairing` | `identity.pairing.create` | criar sessão/QR |
 | POST | `/api/v1/identity/pair` | segredo da sessão | concluir pairing |
 | POST | `/api/v1/identity/token` | refresh + PoP | rotacionar tokens |
+| GET | `/api/v1/identity/self` | `identity.self.read` + access de device | identidade do device autenticado |
 | GET | `/api/v1/identity/whoami` | `identity.self.read` | principal atual |
 | GET | `/api/v1/identity/principals` | `identity.principals.read` | listar |
+| POST | `/api/v1/identity/principals` | `identity.principals.manage` | criar |
 | POST | `/api/v1/identity/principals/{id}/revoke` | `identity.principals.manage` | revogar |
 | GET | `/api/v1/identity/devices` | `identity.devices.read` | listar devices |
 | DELETE | `/api/v1/identity/devices/{id}` | `identity.devices.manage` | revogar device |
@@ -438,16 +466,25 @@ ALTER TABLE approvals ADD COLUMN decided_by_principal_id TEXT;
 A checagem de permissão usada pelo gateway é **IPC** (`IdentityPermissionCheck`),
 não uma rota HTTP.
 
+**Implementado em 2026-11-22:** `whoami`, lista/criação/revogação de principals,
+lista/revogação de devices, pairing owner-scoped por PoP P-256, rotação P-256 de
+refresh, validação online de access e `/identity/self`. A rota de start exige
+token local ligado ao owner via `nexus identity init`; o daemon repete a
+checagem `identity.pairing.create`. Respostas com segredo/código ou tokens usam
+`Cache-Control: no-store`. Sem Control Plane ativo, as rotas respondem `503`.
+Ainda faltam integração geral ao Execution Gate, auditoria HTTP consultável,
+cliente móvel e painel.
+
 Exemplo de pairing:
 
 ```json
 // POST /api/v1/identity/pairing
-{"role": "family", "label": "Xiaomi da esposa", "ttl_s": 300,
+{"role_id": "family", "ttl_s": 300,
  "constraints": {"max_autonomy": 1, "scopes": ["tools.read", "memory.read.shared"]}}
 
 // resposta
 {"session_id": "pair_01J...", "secret": "nxp_...", "code": "482913",
- "expires_at": "2026-11-17T03:05:00Z",
+ "expires_at": 1893456000.0,
  "qr_uri": "nexus://pair?session=pair_01J...&secret=nxp_..."}
 ```
 
@@ -460,8 +497,9 @@ Novos `IpcFrame` (PascalCase, no padrão do T6):
 - `IdentityCreatePrincipal { kind, display_name, role_id, parent_id?, max_autonomy }`
 - `IdentityRevokePrincipal { principal_id, reason }`
 - `IdentityPairStart { role_id, constraints, ttl_s }`
-- `IdentityPairComplete { session_id, secret, public_key, proof }`
-- `IdentityTokenRefresh { refresh_token, signature, timestamp, nonce }`
+- `IdentityPairComplete { session_id, credential_hash, refresh_hash, public_key, proof, nonce, timestamp_ms, ... }`
+- `IdentityTokenRotate { presented_hash, new_refresh_hash, access_hash, proof, nonce, timestamp_ms }`
+- `IdentityAccessValidate { token_hash }`
 - `IdentityVerifyToken { token }` → principal + escopos efetivos + autonomia
 - `IdentityPermissionCheck { principal_id, scope, resource? }`
 - `IdentityDeviceList` / `IdentityDeviceRevoke { device_id, reason }`
@@ -530,10 +568,10 @@ nexus identity audit --limit 50
 | **T8.2** | Migração 2 + `IdentityStore` Rust | **Concluído no workspace**; migração e invariantes validadas conforme ADR 0023 |
 | **T8.3** | IPC de identidade + `ControlPlaneClient` Python | **Concluído no workspace**; IPC exige escopos administrativos |
 | **T8.4** | Bootstrap do owner + CLI (`init/status/list/revoke`) | **Concluído no workspace**; inicialização idempotente e auditoria |
-| **T8.5** | Pairing + tokens (QR, P-256, rotação, reuse detection) | pairing single-use; replay e reuse revogam; testes negativos |
+| **T8.5** | Pairing + tokens (QR, P-256, rotação, reuse detection) | **Parcial:** start/complete P-256 single-use, rotação PoP atômica, access opaco com lookup, nonce anti-replay e detecção de reuse; teste com daemon real concluído, cliente móvel e Gate geral pendentes |
 | **T8.6** | Gate integrado (principal/device/escopo/autonomia) | matriz fail-closed; aprovação vinculada; legado v1.0 funciona |
 | **T8.7** | Agentes (identidade, delegação, TTL) | agente nunca excede o pai; sem aprovação; término revoga |
-| **T8.8** | Rotas loopback + painel Identity no HUD | CRUD auditado; nenhuma rota pública; CSP |
+| **T8.8** | Rotas loopback + painel Identity no HUD | **Parcial:** rotas owner-scoped para principals/devices/pairing e `/identity/self` autenticada por access de device; painel ainda pendente |
 | **T8.9** | Matriz de testes + docs + backup/restore da identidade | suíte verde; restore do control DB valida principals/devices |
 
 **Fora do T8:** TLS, rate limit de rede, exposição pública e autenticação de

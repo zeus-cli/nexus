@@ -113,8 +113,11 @@ continuam pendentes no Acer Nitro V15.
   `tokio` com feature `full` já inclui `signal`; o build existe no workspace,
   mas a validação systemd ainda está pendente no host.
 - [ ] **T7.2.5** Validar permissões do socket (`0600`, dono `nexus`) e recusa de
-  conexão por outro UID (ex.: `sudo -u nobody`).
-- [ ] **T7.2.6** `systemd-analyze --user verify` limpo para as três units.
+  conexão por outro UID (ex.: `sudo -u nobody`). No Dell, modo e proprietário
+  foram confirmados em 2026-11-22; a tentativa com outro UID e a validação no
+  Acer permanecem pendentes.
+- [ ] **T7.2.6** `systemd-analyze --user verify` limpo para as três units. Verificado
+  no Dell em 2026-11-22; falta repetir no Acer Nitro V15.
 
 **Aceite:**
 `systemctl --user is-active` = `active` e `is-enabled` = `enabled` para

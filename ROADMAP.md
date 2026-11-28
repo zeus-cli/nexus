@@ -1,6 +1,6 @@
 # Roadmap do NEXUS
 
-**Atualizado:** 2026-11-20
+**Atualizado:** 2026-11-22
 **Fonte de arquitetura-alvo:** diagrama de topologia e
 [`docs/NEXUS_MASTER_ARCHITECTURE.md`](docs/NEXUS_MASTER_ARCHITECTURE.md)
 
@@ -8,15 +8,22 @@ Legenda: [x] concluído no código/documentação; [ ] pendente ou parcial.
 Uma entrega operacional só é concluída quando seus critérios no plano e no
 runbook foram comprovados no host alvo.
 
-## Estado atual — 2026-11-20
+## Estado atual — 2026-11-22
 
 - **T6 concluído no código:** o daemon Rust pode ser autoridade final de
   execução; o modo é opt-in e está desativado em `config/nexus.toml`.
 - **T7 em andamento:** ADR 0022, units do daemon/backup e script baseline estão
-  no workspace. O Dell Inspiron 15 3511 é a estação de desenvolvimento; o Acer
-  Nitro V15 permanece como servidor alvo e ainda precisa de validação.
-- **T8 parcial:** T8.1–T8.4 têm catálogo, store Rust, IPC e CLI local do owner.
-  Pairing de dispositivos e integração da identidade ao gate continuam abertos.
+  no workspace. No Dell de desenvolvimento, core/daemon/sentinel estão ativos,
+  `/health` responde e `systemd-analyze --user verify` passou; o Acer Nitro V15
+  permanece como servidor alvo e ainda precisa de validação física.
+- **T8 parcial:** catálogo, store Rust, IPC, CLI do owner e rotas locais owner-
+  scoped estão no workspace. Pairing P-256, rotação de refresh com prova da
+  chave, access token opaco com validação imediata e `/identity/self` passaram
+  pela integração com o daemon real. Integração geral ao gate, agentes, painel,
+  cliente móvel e restore validado continuam abertos.
+- **T10 parcial:** entrega durável local por assinante foi ligada ao EventStore,
+  IPC e bridge, com replay e ACK ordenado. Claim concorrente, retenção, presença,
+  identidade de dispositivo e transporte remoto ainda faltam.
 
 ## Entregas T6–T20
 
@@ -30,15 +37,19 @@ runbook foram comprovados no host alvo.
   configuração e validação no Acer continuam pendentes. **Depende de:** T6.
   **Plano:** [`docs/NEXUS_T7_EXECUTION_PLAN.md`](docs/NEXUS_T7_EXECUTION_PLAN.md).
 - [ ] **T8 — Identidade e permissões.** T8.1–T8.4 implementados no workspace;
-  faltam pairing e credenciais dos dispositivos, integração no Execution Gate,
-  rotas de identidade, painel e validação de restore. **Depende de:** T6, T7.
+  pairing P-256, rotação PoP, anti-replay/reuse e access token com lookup no
+  daemon também estão implementados. Faltam integração geral no Execution Gate,
+  identidade de agentes, painel, cliente móvel e validação de restore.
+  **Depende de:** T6, T7.
   **Design:** [`docs/NEXUS_T8_IDENTITY_DESIGN.md`](docs/NEXUS_T8_IDENTITY_DESIGN.md).
 - [ ] **T9 — API Gateway.** Entrada FastAPI/WebSocket única, HTTPS,
   autenticação de dispositivo, limites e timeouts, rotas versionadas e
   auditoria. **Depende de:** T8.
-- [ ] **T10 — Event Fabric multi-dispositivo.** Pub/sub autenticado, offsets e
-  confirmações duráveis, replay, presença, backpressure e sincronização de
-  tarefas/resultados. **Depende de:** T8, T9.
+- [ ] **T10 — Event Fabric multi-dispositivo.** Base parcial: assinaturas
+  locais duráveis no SQLite, replay histórico, polling paginado e ACK ordenado
+  no IPC/bridge. Faltam claim concorrente, retenção, identidade de dispositivo,
+  presença, backpressure e sincronização de tarefas/resultados. **Depende de:**
+  T8, T9.
 - [ ] **T11 — Camada de dados central v2.** Interfaces de armazenamento,
   SQLite governado como padrão, namespaces por usuário/dispositivo/agente,
   arquivos, conhecimento, eventos e retenção; adapter PostgreSQL opcional.
@@ -55,8 +66,8 @@ runbook foram comprovados no host alvo.
   health/resources, posicionamento, failover, implantação/quantização e backup
   por modelo. **Depende de:** T10, T14.
 - [ ] **T16 — Planejamento e execução v2.** Ferramentas de escrita, adapters,
-  capacidades por dispositivo, aprovações, rollback, journal, dry-run, scheduler
-  (TD-019) e shell seguro. **Depende de:** T8, T11, T14.
+  capacidades por dispositivo, aprovações, rollback, journal, dry-run,
+  persistência durável do scheduler e shell seguro. **Depende de:** T8, T11, T14.
 - [ ] **T17 — Multiagentes v2.** Identidade e escopos de agentes, dispatch
   remoto, coordenação por eventos, memória compartilhada escopada, revisão
   adversária e quotas. **Depende de:** T10, T14, T16.
@@ -124,7 +135,8 @@ backup baseline no T7 e DR completo no T19.
 ## P4 — Autonomia e integrações
 
 - [ ] Shell seguro governado pelo gate.
-- [ ] Integrar `nexus_core/scheduler.py` ao runtime e à API (TD-019).
+- [x] Integrar `nexus_core/scheduler.py` ao runtime e à API (TD-019); validação
+  de limites de intervalo e alvo aplicada na API e no scheduler.
 - [ ] Integrações DBus/API com aplicativos locais.
 
 ## Histórico de validação
@@ -133,5 +145,12 @@ backup baseline no T7 e DR completo no T19.
   estáticos limpos. Veja os documentos históricos correspondentes.
 - **T6, 2026-11-16:** ADR 0021 registra 516 testes Python + 12 subtests e 86
   testes Rust no daemon.
-- Esses números são resultados datados e não representam uma execução da
-  árvore atual. Não há validação completa pós-T8 registrada.
+- **2026-11-22:** suíte atual: 569 testes Python + 12 subtests, 139 testes Rust
+  e 3 testes de runtime do frontend. Inclui pairing/refresh P-256 integrado ao
+  daemon real, rotação, anti-replay/reuse, lookup de access e migração do schema
+  v2 para v3. `ruff`, `cargo fmt --check` e `git diff --check` passaram. A
+  validação dos serviços no Dell de desenvolvimento não substitui a validação
+  no Acer.
+- A suíte valida o código no workspace, mas não cobre o aceite físico do T7,
+  restore de backup, conexão IPC sob outro UID, cliente móvel real ou a
+  autorização por dispositivo integrada a todas as rotas do gateway (T8/T9).

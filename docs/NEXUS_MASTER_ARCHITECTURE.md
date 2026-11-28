@@ -274,6 +274,11 @@ O T2 fechou o risco de consistência entre EventStore e outbox:
 processos, autenticação/TLS na bridge e promoção dos contratos de autorização
 a produção. Esses itens pertencem ao T4–T6.
 
+**Atualização T10 (2026-11-22):** o daemon agora persiste as entregas destinadas
+a assinantes locais, com replay opcional e ACK ordenado via IPC/bridge. Isso
+permite recuperar pendências após reinício. Claim concorrente, retenção, presença
+e identidade de dispositivo continuam pendentes; veja TD-021.
+
 **Validação:** 434 testes + 12 subtests Python; `cargo test` no daemon com 39
 testes. `compileall`, `node --check` e `git diff --check` limpos nos arquivos do
 T2; o `ruff` global continua com achados pré-existentes.

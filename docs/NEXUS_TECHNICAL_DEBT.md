@@ -2,7 +2,7 @@
 
 **Versão:** 1.3
 **Projeto:** NEXUS — Cognitive Operating System
-**Atualizado:** 2026-11-20
+**Atualizado:** 2026-11-22
 
 Registro de dívida técnica conhecida, com prioridade, estado e próxima ação. Mantido como fonte da verdade para planejamento de refatoração.
 
@@ -80,7 +80,7 @@ Registro de dívida técnica conhecida, com prioridade, estado e próxima ação
 
 ---
 
-## TD-008 — ApprovalManager usa síncrono SQLite em contexto assíncrono (P1) — Open
+## TD-008 — ApprovalManager usa síncrono SQLite em contexto assíncrono (P1) — RESOLVIDO (2026-11-22)
 
 **Descrição:** `decide()`, `claim_approval()`, etc. fazem chamadas síncronas a SQLite a partir de código assíncrono (AutomationEngine).
 
@@ -88,7 +88,7 @@ Registro de dívida técnica conhecida, com prioridade, estado e próxima ação
 
 **Mitigação parcial (2026-11-12):** `nexus_core/sqlite_utils.py::connect_db` aplica `busy_timeout`, commit/rollback e fechamento garantido, reduzindo contenção e conexões vazadas.
 
-**Próxima ação:** Envolver chamadas em `asyncio.to_thread`/`tokio::task::spawn_blocking` ou migrar para driver assíncrono.
+**Resolução:** Chamadas de approval manager e Control Plane feitas em fluxos assíncronos agora rodam via `asyncio.to_thread` em `ExecutionGate`, `AutomationEngine`, `CognitiveCore` e rotas HTTP de aprovação. Teste com store lento confirma que timers do event loop continuam avançando enquanto a operação aguarda.
 
 ---
 
@@ -166,8 +166,8 @@ testes.
 | Prioridade | Itens |
 |------------|-------|
 | P0 | TD-001, TD-010 (abertos); TD-002 (parcial, Acer pendente) |
-| P1 | TD-007 (aceito), TD-008, TD-012, TD-014, TD-020, TD-022 (resolvido) |
-| P2 | TD-003 (resolvido), TD-005, TD-009, TD-013 (resolvido), TD-017 (resolvido), TD-019, TD-021 (parcial) |
+| P1 | TD-007 (aceito), TD-008 (resolvido), TD-012, TD-014, TD-020 (resolvido), TD-022 (resolvido) |
+| P2 | TD-003 (resolvido), TD-005, TD-009, TD-013 (resolvido), TD-017 (resolvido), TD-019 (resolvido), TD-021 (parcial) |
 | P3 | TD-004 |
 | P4 | TD-006 (parcial) |
 
@@ -213,52 +213,62 @@ testes.
 
 ---
 
-## TD-019 — Scheduler de background não integrado ao runtime (P2) — Open
+## TD-019 — Scheduler de background não integrado ao runtime (P2) — RESOLVIDO (2026-11-22)
 
-**Descrição:** `nexus_core/scheduler.py` implementa tarefas periódicas/cron-like com Execution Gate, mas não está instanciado no runtime, não é exposto pela API e não tem testes dedicados.
+**Descrição:** `nexus_core/scheduler.py` implementa tarefas periódicas/one-shot com Execution Gate e está instanciado no runtime, exposto por rotas autenticadas e coberto por testes dedicados.
 
-**Impacto:** agendamento de background não está disponível na operação normal.
+**Resolução:** ciclo de vida no runtime e rotas de listar/criar/cancelar/histórico foram conectados. API e scheduler rejeitam intervalos fora de 1–31.536.000 segundos, alvos vazios e alvos de automação acima do limite.
 
-**Próxima ação:** integrar o Scheduler ao bootstrap/API, adicionar testes e documentar o ciclo de vida das tarefas agendadas.
-
----
-
-## TD-020 — Criptografia do Task Store desativada por padrão (P2) — Open
-
-**Descrição:** `TaskStore` suporta Fernet (com fallback XOR), mas `bootstrap()` cria a instância sem chave. O estado de tarefas suspensas fica em texto claro por padrão.
-
-**Impacto:** prompts, parâmetros e estado de tarefas podem ser lidos por processos do mesmo usuário.
-
-**Próxima ação:** derivar uma chave de `data/secrets/` ou de variável de ambiente e passá-la ao `TaskStore`; documentar migração de arquivos existentes.
+**Limite restante:** tarefas e histórico são mantidos em memória e são perdidos ao reiniciar o processo; persistência durável permanece fora desta resolução.
 
 ---
 
-## TD-021 — Limites do Event Fabric após o T4/T5 (P2) — Parcial
+## TD-020 — Criptografia do Task Store desativada por padrão (P2) — RESOLVIDO (2026-11-22)
+
+**Descrição:** `TaskStore` suporta Fernet autenticado; o runtime agora cria/lê uma chave aleatória em `data/secrets/task_state.key` com permissão 0600 e a fornece ao store. O fallback XOR foi removido.
+
+**Impacto:** sem chave ou backend criptográfico, o runtime não deve degradar silenciosamente para cifra fraca. Arquivos legados em texto claro continuam legíveis; serão escritos cifrados quando salvos novamente.
+
+**Operação:** preservar `data/secrets/task_state.key` junto com os backups dos arquivos de tarefas; perder a chave impede a leitura dos estados cifrados. Arquivos legados são migrados ao serem gravados novamente.
+
+---
+
+## TD-021 — Limites do Event Fabric após o T4/T5 (P2) — PARCIAL (2026-11-22)
 
 **Descrição:** O T2 fechou a atomicidade `EventStore + outbox` e adicionou
 consumidor idempotente; o T4 adicionou handshake versionado, autenticação
-`SO_PEERCRED`/UID e soquete `0600` ao IPC; o T5 não alterou o Event Fabric e
-fechou a paridade de policy/aprovação. Duas fronteiras continuam
-deliberadamente abertas:
+`SO_PEERCRED`/UID e soquete `0600` ao IPC; o T5 fechou a paridade de
+policy/aprovação.
 
-1. o outbox durável e os offsets/acks por assinante ainda não existem no daemon
-   Rust — o `EventBus` é em memória e um cliente desconectado perde eventos;
-2. `IdempotentConsumer` garante efeito at-most-once apenas dentro de um processo;
-   múltiplos processos consumidores exigem claim transacional.
+**Implementado parcialmente (2026-11-22):** `EventStore` mantém
+`event_subscribers` e `event_deliveries` em SQLite e insere as entregas na mesma
+transação que persiste cada evento. O IPC oferece `DurableSubscribe`,
+`DurablePending` e `DurableAck`; a bridge Python expõe `durable_subscribe`,
+`durable_pending` e `durable_ack`. O fluxo suporta replay histórico opt-in,
+paginação até 1000 eventos, ACK idempotente em ordem estrita e recuperação de
+pendências após reinício do processo. IDs são prefixados pelo `component_id`
+do handshake para evitar colisões acidentais. Essa identificação é declarada
+pelo cliente e não é prova criptográfica de identidade.
 
-Além disso, a autenticação do IPC é por UID: processos do mesmo usuário não são
-isolados entre si, e não há TLS nem autenticação por token. O socket permanece
-local; no modo padrão a autoridade Python é usada, enquanto T6 oferece
-autoridade Rust opt-in. Identidade de rede e pub/sub multi-dispositivo pertencem
-ao T8–T10.
+**Ainda em aberto:** o `EventBus` ao vivo permanece em memória; não há presença,
+sincronização de tarefas/resultados nem transporte multi-dispositivo. Dois
+consumidores concorrentes do mesmo assinante podem ler a mesma entrega antes
+do ACK, pois não existe claim/lease transacional. `IdempotentConsumer` ainda
+garante efeito at-most-once apenas dentro de um processo.
 
-**Impacto:** entrega confiável no runtime Python atual e controle local
-protegido contra outros UIDs, mas ainda não há durabilidade de assinatura no
-Control Plane nem isolamento entre processos do mesmo usuário.
+A autenticação do IPC continua por UID: processos do mesmo usuário não são
+isolados entre si, `component_id` não é autenticado e não há TLS nem credencial
+de dispositivo. O socket permanece local; no modo padrão a autoridade Python
+é usada, enquanto T6 oferece autoridade Rust opt-in.
 
-**Próxima ação:** implementar outbox/offsets duráveis e claim transacional por
-consumidor para cumprir o T10. Manter o socket local; TLS, autenticação por
-dispositivo e rate limit pertencem ao gateway T9.
+**Impacto:** entregas pendentes podem ser recuperadas após desconexão ou
+reinício, mas as tabelas não têm retenção/compactação e o socket não fornece
+isolamento entre processos do mesmo UID.
+
+**Próxima ação:** adicionar claim/lease por consumidor e retenção; concluir
+pairing/credenciais T8 e identidade do dispositivo no gateway antes de qualquer
+transporte remoto T9/T10. Manter o socket IPC local enquanto esses gates não
+forem aceitos.
 
 ---
 
