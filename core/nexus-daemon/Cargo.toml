@@ -23,6 +23,7 @@ hex = "0.4"
 thiserror = "1"
 rusqlite = { version = "0.31", features = ["bundled"] }
 libc = "0.2"
+p256 = { version = "0.13", features = ["ecdsa"] }
 
 [dev-dependencies]
 jsonschema = { version = "0.61", default-features = false }

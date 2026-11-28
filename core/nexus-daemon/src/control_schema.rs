@@ -3,18 +3,19 @@
 //! O mesmo arquivo SQLite (`data/databases/nexus_approvals.db`) guarda as
 //! aprovações/execuções do T6 e as tabelas de identidade do T8. A versão 1
 //! representa o schema do T6; a versão 2 adiciona identidade e as colunas de
-//! vínculo em `approvals`. Não confundir com a migração 5 do event store
+//! vínculo em `approvals`; a versão 3 adiciona proteção contra replay de
+//! provas de refresh. Não confundir com a migração 5 do event store
 //! Python: são bancos e históricos diferentes.
 //!
 //! A migração é idempotente e transacional. Um banco legado, criado antes de
-//! `schema_migrations`, é adotado como versão 1 e recebe a versão 2.
+//! `schema_migrations`, é adotado como versão 1 e recebe as versões 2 e 3.
 
 use crate::identity::catalog::Catalog;
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use std::path::Path;
 
 /// Versão máxima que este binário sabe abrir.
-pub const SUPPORTED_SCHEMA_VERSION: i64 = 2;
+pub const SUPPORTED_SCHEMA_VERSION: i64 = 3;
 
 /// DDL do T6 (aprovações e execuções), compartilhado com `ApprovalStore`.
 pub const APPROVALS_DDL: &str = "
@@ -186,6 +187,21 @@ pub fn migrate(conn: &mut Connection, now: f64) -> Result<i64, SchemaError> {
         tx.execute_batch(IDENTITY_DDL)?;
         add_binding_columns(&tx)?;
         record_migration(&tx, 2, "t8_identity", now)?;
+        tx.commit()?;
+    }
+    if current < 3 {
+        let tx = conn.transaction()?;
+        tx.execute_batch(
+            "CREATE TABLE IF NOT EXISTS identity_proof_nonces (
+            nonce_hash TEXT PRIMARY KEY,
+            principal_id TEXT NOT NULL REFERENCES principals(id) ON DELETE CASCADE,
+            created_at REAL NOT NULL,
+            expires_at REAL NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_identity_proof_nonces_expiry
+            ON identity_proof_nonces(expires_at);",
+        )?;
+        record_migration(&tx, 3, "t8_refresh_proof_replay", now)?;
         tx.commit()?;
     }
     Ok(SUPPORTED_SCHEMA_VERSION)

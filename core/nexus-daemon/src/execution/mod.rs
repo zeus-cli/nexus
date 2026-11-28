@@ -163,6 +163,9 @@ mod tests {
             net_scope: "NONE".to_string(),
             resource_limits: "default".to_string(),
             justification: "test".to_string(),
+            principal_id: None,
+            device_id: None,
+            required_scope: None,
         }
     }
 

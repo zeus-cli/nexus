@@ -72,8 +72,9 @@ impl ApprovalStore {
                 id, task_id, plan_id, tool_id, params_hash, risk_level,
                 access_level, execution_mode, fs_scope, net_scope, resource_limits,
                 policy_version, justification, status, created_at, expires_at,
-                decided_at, decided_by, consumed_at
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
+                decided_at, decided_by, consumed_at, principal_id, device_id,
+                required_scope, decided_by_principal_id
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23)",
             params![
                 record.approval_id,
                 record.task_id,
@@ -94,6 +95,10 @@ impl ApprovalStore {
                 record.decided_at,
                 record.decided_by,
                 record.consumed_at,
+                record.principal_id,
+                record.device_id,
+                record.required_scope,
+                record.decided_by_principal_id,
             ],
         )?;
         Ok(())
@@ -108,7 +113,8 @@ impl ApprovalStore {
             "SELECT id, tool_id, params_hash, task_id, plan_id, execution_mode,
                     access_level, fs_scope, net_scope, resource_limits, policy_version,
                     justification, status, created_at, expires_at, decided_at,
-                    decided_by, consumed_at, risk_level
+                    decided_by, consumed_at, risk_level, principal_id, device_id,
+                    required_scope, decided_by_principal_id
              FROM approvals WHERE id = ?1",
             params![approval_id],
             row_to_approval,
@@ -290,7 +296,8 @@ impl ApprovalStore {
                 "SELECT id, tool_id, params_hash, task_id, plan_id, execution_mode,
                         access_level, fs_scope, net_scope, resource_limits, policy_version,
                         justification, status, created_at, expires_at, decided_at,
-                        decided_by, consumed_at, risk_level
+                        decided_by, consumed_at, risk_level, principal_id, device_id,
+                        required_scope, decided_by_principal_id
                  FROM approvals WHERE status = ?1
                  ORDER BY created_at DESC LIMIT ?2 OFFSET ?3"
             }
@@ -298,7 +305,8 @@ impl ApprovalStore {
                 "SELECT id, tool_id, params_hash, task_id, plan_id, execution_mode,
                         access_level, fs_scope, net_scope, resource_limits, policy_version,
                         justification, status, created_at, expires_at, decided_at,
-                        decided_by, consumed_at, risk_level
+                        decided_by, consumed_at, risk_level, principal_id, device_id,
+                        required_scope, decided_by_principal_id
                  FROM approvals
                  ORDER BY created_at DESC LIMIT ?1 OFFSET ?2"
             }
@@ -364,6 +372,10 @@ fn row_to_approval(row: &Row<'_>) -> rusqlite::Result<ApprovalRecord> {
         decided_by: row.get(16)?,
         consumed_at: row.get(17)?,
         risk_level: row.get(18)?,
+        principal_id: row.get(19)?,
+        device_id: row.get(20)?,
+        required_scope: row.get(21)?,
+        decided_by_principal_id: row.get(22)?,
     })
 }
 
@@ -394,6 +406,10 @@ mod tests {
             decided_by: Some("operator".to_string()),
             consumed_at: None,
             risk_level: Some("HIGH".to_string()),
+            principal_id: None,
+            device_id: None,
+            required_scope: None,
+            decided_by_principal_id: None,
         };
         store.insert_approval(&record).expect("insert");
         let stored = store
@@ -450,6 +466,10 @@ mod tests {
             decided_by: None,
             consumed_at: None,
             risk_level: None,
+            principal_id: None,
+            device_id: None,
+            required_scope: None,
+            decided_by_principal_id: None,
         };
         {
             let store = ApprovalStore::open(&path).expect("open");
@@ -488,6 +508,10 @@ mod tests {
                 decided_by: None,
                 consumed_at: None,
                 risk_level: None,
+                principal_id: None,
+                device_id: None,
+                required_scope: None,
+                decided_by_principal_id: None,
             };
             store.insert_approval(&record).expect("insert");
         }
@@ -520,6 +544,10 @@ mod tests {
             decided_by: None,
             consumed_at: None,
             risk_level: None,
+            principal_id: None,
+            device_id: None,
+            required_scope: None,
+            decided_by_principal_id: None,
         };
         store.insert_approval(&record).expect("insert");
         assert_eq!(store.expire_stale(120.0).expect("expire"), 1);

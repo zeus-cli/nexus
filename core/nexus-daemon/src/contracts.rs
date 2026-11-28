@@ -95,6 +95,12 @@ pub struct AuthorizationRequest {
     pub net_scope: String,
     pub resource_limits: String,
     pub justification: String,
+    #[serde(default)]
+    pub principal_id: Option<String>,
+    #[serde(default)]
+    pub device_id: Option<String>,
+    #[serde(default)]
+    pub required_scope: Option<String>,
 }
 
 impl AuthorizationRequest {
@@ -137,6 +143,27 @@ impl AuthorizationRequest {
         if let Some(capability) = &self.required_capability {
             require_identifier("required_capability", capability)?;
         }
+        if let Some(principal_id) = &self.principal_id {
+            require_identifier("principal_id", principal_id)?;
+        }
+        if let Some(device_id) = &self.device_id {
+            require_identifier("device_id", device_id)?;
+            if self.principal_id.is_none() {
+                return Err(ContractError::InvalidField {
+                    field: "device_id",
+                    value: "device_id exige principal_id".to_string(),
+                });
+            }
+        }
+        if let Some(required_scope) = &self.required_scope {
+            require_identifier("required_scope", required_scope)?;
+            if self.principal_id.is_none() {
+                return Err(ContractError::InvalidField {
+                    field: "required_scope",
+                    value: "required_scope exige principal_id".to_string(),
+                });
+            }
+        }
         Ok(())
     }
 
@@ -155,6 +182,9 @@ impl AuthorizationRequest {
             resource_limits: self.resource_limits.clone(),
             policy_version: self.policy_version.clone(),
             justification: self.justification.clone(),
+            principal_id: self.principal_id.clone(),
+            device_id: self.device_id.clone(),
+            required_scope: self.required_scope.clone(),
         }
     }
 }
@@ -184,6 +214,12 @@ pub struct ApprovalRequest {
     pub resource_limits: String,
     pub policy_version: String,
     pub justification: String,
+    #[serde(default)]
+    pub principal_id: Option<String>,
+    #[serde(default)]
+    pub device_id: Option<String>,
+    #[serde(default)]
+    pub required_scope: Option<String>,
 }
 
 impl ApprovalRequest {
@@ -212,6 +248,27 @@ impl ApprovalRequest {
             &self.resource_limits,
             &["default", "low", "medium", "high"],
         )?;
+        if let Some(principal_id) = &self.principal_id {
+            require_identifier("principal_id", principal_id)?;
+        }
+        if let Some(device_id) = &self.device_id {
+            require_identifier("device_id", device_id)?;
+            if self.principal_id.is_none() {
+                return Err(ContractError::InvalidField {
+                    field: "device_id",
+                    value: "device_id exige principal_id".to_string(),
+                });
+            }
+        }
+        if let Some(required_scope) = &self.required_scope {
+            require_identifier("required_scope", required_scope)?;
+            if self.principal_id.is_none() {
+                return Err(ContractError::InvalidField {
+                    field: "required_scope",
+                    value: "required_scope exige principal_id".to_string(),
+                });
+            }
+        }
         Ok(())
     }
 
@@ -227,7 +284,7 @@ impl ApprovalRequest {
                 reason: error.to_string(),
             }
         })?;
-        let payload = serde_json::json!({
+        let mut payload = serde_json::json!({
             "tool_id": &self.tool_id,
             "params": params_json,
             "task_id": &self.task_id,
@@ -239,6 +296,15 @@ impl ApprovalRequest {
             "resource_limits": &self.resource_limits,
             "policy_version": &self.policy_version,
         });
+        if let Some(principal_id) = &self.principal_id {
+            payload["principal_id"] = serde_json::json!(principal_id);
+        }
+        if let Some(device_id) = &self.device_id {
+            payload["device_id"] = serde_json::json!(device_id);
+        }
+        if let Some(required_scope) = &self.required_scope {
+            payload["required_scope"] = serde_json::json!(required_scope);
+        }
         let payload_json =
             serde_jcs::to_string(&payload).map_err(|error| ContractError::Canonicalization {
                 field: "approval_request",
@@ -270,6 +336,14 @@ pub struct ApprovalRecord {
     pub decided_by: Option<String>,
     pub consumed_at: Option<f64>,
     pub risk_level: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub principal_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub required_scope: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decided_by_principal_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

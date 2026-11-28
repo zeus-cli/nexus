@@ -5,10 +5,10 @@
 //! diretamente no barramento, espelhando o `EventRecorder`/`EventFabric` do
 //! Python.
 //!
-//! O outbox durável e o dead-letter continuam no lado Python (T2). No Rust, o
-//! store SQLite é a fonte de verdade e o IPC entrega eventos aos assinantes;
-//! um outbox com offsets/acks por assinante pertence ao T4, quando o Control
-//! Plane passar a ser autoridade.
+//! O outbox de integração e o dead-letter continuam no lado Python (T2). No
+//! Rust, o store SQLite também registra entregas e ACKs duráveis por assinante;
+//! o EventBus ao vivo continua em memória e não substitui o transporte remoto
+//! autenticado previsto para o T10.
 
 use super::types::Event;
 use super::{EventBus, EventStore};
@@ -27,6 +27,10 @@ impl EventFabric {
 
     pub fn bus(&self) -> &Arc<EventBus> {
         &self.bus
+    }
+
+    pub fn store(&self) -> &Arc<EventStore> {
+        &self.store
     }
 
     /// Persiste o evento e só publica se ele foi realmente inserido.

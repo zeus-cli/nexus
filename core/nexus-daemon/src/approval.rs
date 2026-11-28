@@ -152,6 +152,10 @@ impl ApprovalManager {
             decided_by: None,
             consumed_at: None,
             risk_level: risk_level.map(str::to_string),
+            principal_id: request.principal_id.clone(),
+            device_id: request.device_id.clone(),
+            required_scope: request.required_scope.clone(),
+            decided_by_principal_id: None,
         };
         let _guard = self.lock_ops();
         self.store.insert_approval(&record)?;
@@ -467,6 +471,9 @@ mod tests {
             resource_limits: "default".to_string(),
             policy_version: "1.0".to_string(),
             justification: "manual review".to_string(),
+            principal_id: None,
+            device_id: None,
+            required_scope: None,
         }
     }
 

@@ -44,7 +44,7 @@ fn default_log_file() -> String {
     "data/logs/nexus.log".to_string()
 }
 
-#[derive(Debug, Clone, Deserialize, Default)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct LoggingSection {
     #[serde(default = "default_log_level")]
     pub level: String,
@@ -59,7 +59,16 @@ fn default_true() -> bool {
     true
 }
 
-#[derive(Debug, Clone, Deserialize, Default)]
+impl Default for LoggingSection {
+    fn default() -> Self {
+        Self {
+            level: default_log_level(),
+            json: default_true(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
 pub struct EventsSection {
     #[serde(default = "default_retention_days")]
     pub retention_days: i64,
@@ -79,7 +88,17 @@ fn default_query_limit() -> i64 {
     500
 }
 
-#[derive(Debug, Clone, Deserialize, Default)]
+impl Default for EventsSection {
+    fn default() -> Self {
+        Self {
+            retention_days: default_retention_days(),
+            dedup_window_hours: default_dedup_window_hours(),
+            query_limit: default_query_limit(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
 pub struct IpcSection {
     #[serde(default = "default_socket_path")]
     pub socket_path: String,
@@ -87,6 +106,14 @@ pub struct IpcSection {
 
 fn default_socket_path() -> String {
     "data/run/nexus-daemon.sock".to_string()
+}
+
+impl Default for IpcSection {
+    fn default() -> Self {
+        Self {
+            socket_path: default_socket_path(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -108,7 +135,7 @@ fn default_enabled() -> bool {
     false
 }
 
-#[derive(Debug, Clone, Deserialize, Default)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct HealthSection {
     #[serde(default = "default_health_interval")]
     pub check_interval_secs: u64,
@@ -116,6 +143,14 @@ pub struct HealthSection {
 
 fn default_health_interval() -> u64 {
     30
+}
+
+impl Default for HealthSection {
+    fn default() -> Self {
+        Self {
+            check_interval_secs: default_health_interval(),
+        }
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -225,6 +260,31 @@ check_interval_secs = 30
         assert_eq!(config.logging.level, "INFO");
         assert_eq!(config.ipc.socket_path, "data/run/nexus-daemon.sock");
         assert!(config.services.python_runtime.unwrap().enabled == false);
+    }
+
+    #[test]
+    fn missing_sections_apply_the_documented_field_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let config_path = dir.path().join("nexus.toml");
+        std::fs::write(
+            &config_path,
+            r#"
+[nexus]
+name = "NEXUS"
+
+[paths]
+data_dir = "data"
+"#,
+        )
+        .unwrap();
+
+        let config = load_config(&config_path).unwrap();
+        assert_eq!(config.logging.level, "INFO");
+        assert!(config.logging.json);
+        assert_eq!(config.events.dedup_window_hours, 24);
+        assert_eq!(config.events.query_limit, 500);
+        assert_eq!(config.ipc.socket_path, "data/run/nexus-daemon.sock");
+        assert_eq!(config.health.check_interval_secs, 30);
     }
 
     #[test]

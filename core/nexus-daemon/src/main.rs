@@ -39,6 +39,7 @@ const HEARTBEAT_INTERVAL_SEC: u64 = 60;
 #[tokio::main(flavor = "multi_thread", worker_threads = 4)]
 async fn main() {
     if let Err(e) = run().await {
+        eprintln!("nexus-daemon encerrado com erro: {e}");
         error!(component = "nexus-daemon", error = %e, "daemon encerrado com erro");
         std::process::exit(1);
     }

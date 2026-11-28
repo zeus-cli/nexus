@@ -6,7 +6,10 @@ use crate::contracts::{
 };
 use crate::events::types::Event;
 use crate::health::check::HealthStatus;
-use crate::identity::store::{Device, PairingSession, Principal, RevocationSummary};
+use crate::identity::store::{
+    Device, DeviceAccess, DeviceTokenSet, PairedDevice, PairingSession, Principal,
+    RevocationSummary,
+};
 
 /// Versão do protocolo IPC de controle.
 ///
@@ -18,6 +21,10 @@ pub const IPC_PROTOCOL_MAJOR: u32 = 1;
 
 /// Limite de frame aceito por linha (1 MiB, igual ao cliente Python).
 pub const MAX_FRAME_BYTES: usize = 1_048_576;
+
+fn default_durable_limit() -> u32 {
+    100
+}
 
 /// Extrai a major de uma versão `MAJOR[.MINOR[.PATCH]]`.
 pub fn protocol_major(version: &str) -> Option<u32> {
@@ -47,6 +54,24 @@ pub enum IpcFrame {
     Subscribe { patterns: Vec<String> },
     /// Cliente cancela uma inscrição pelo id.
     Unsubscribe { id: String },
+    /// Registra uma inscrição durável ligada ao componente do handshake.
+    DurableSubscribe {
+        subscriber_id: String,
+        patterns: Vec<String>,
+        #[serde(default)]
+        replay_existing: bool,
+    },
+    /// Lista entregas duráveis pendentes em ordem, com limite de página.
+    DurablePending {
+        subscriber_id: String,
+        #[serde(default = "default_durable_limit")]
+        limit: u32,
+    },
+    /// Confirma a entrega pendente mais antiga de uma inscrição.
+    DurableAck {
+        subscriber_id: String,
+        event_id: String,
+    },
     /// Cliente solicita health check.
     Health,
     /// Cliente pede decisão de autorização ao Execution Gate.
@@ -164,6 +189,34 @@ pub enum IpcFrame {
         #[serde(default)]
         code_hash: Option<String>,
     },
+    /// Conclui pairing: o cliente prova posse da chave P-256; IPC recebe
+    /// hashes dos segredos e nunca o refresh token bruto.
+    IdentityPairComplete {
+        session_id: String,
+        credential_hash: String,
+        refresh_hash: String,
+        public_key: String,
+        proof: String,
+        nonce: String,
+        timestamp_ms: u64,
+        display_name: String,
+        platform: String,
+        #[serde(default)]
+        model: Option<String>,
+        #[serde(default)]
+        app_version: Option<String>,
+    },
+    /// Renova tokens com prova P-256 vinculada ao refresh atual.
+    IdentityTokenRotate {
+        presented_hash: String,
+        new_refresh_hash: String,
+        access_hash: String,
+        proof: String,
+        nonce: String,
+        timestamp_ms: u64,
+    },
+    /// Valida access por hash, incluindo estado do principal/device e escopos.
+    IdentityAccessValidate { token_hash: String },
     /// Bootstrap idempotente do owner local (T8.4). Mesmo UID; o cliente
     /// envia apenas o SHA-256 do token local.
     IdentityInitOwner {
@@ -196,6 +249,21 @@ pub enum OutgoingFrame {
     },
     Subscribed {
         id: String,
+    },
+    DurableSubscribed {
+        subscriber_id: String,
+        cursor: Option<i64>,
+    },
+    DurableEventsResponse {
+        subscriber_id: String,
+        events: Vec<Event>,
+        cursor: Option<i64>,
+    },
+    DurableAckResponse {
+        subscriber_id: String,
+        event_id: String,
+        acknowledged: bool,
+        cursor: Option<i64>,
     },
     Delivered {
         event: Event,
@@ -247,6 +315,24 @@ pub enum OutgoingFrame {
     },
     IdentityPairingResponse {
         session: PairingSession,
+    },
+    IdentityPairedResponse {
+        valid: bool,
+        #[serde(default)]
+        reason: Option<String>,
+        #[serde(default)]
+        paired: Option<PairedDevice>,
+    },
+    IdentityTokenResponse {
+        valid: bool,
+        #[serde(default)]
+        reason: Option<String>,
+        #[serde(default)]
+        tokens: Option<DeviceTokenSet>,
+    },
+    IdentityAccessResponse {
+        #[serde(default)]
+        access: Option<DeviceAccess>,
     },
     IdentityOwnerResponse {
         initialized: bool,

@@ -15,7 +15,7 @@ use tracing::{info, warn};
 /// Contexto completo do runtime do daemon (espelho do `NexusRuntime` Python).
 pub struct DaemonRuntime {
     pub config: Config,
-    // Reservados para o T4 (outbox/offsets por assinante no Control Plane).
+    // Store persistente com entregas e ACKs duráveis por assinante (T10 parcial).
     #[allow(dead_code)]
     pub store: Arc<EventStore>,
     #[allow(dead_code)]
@@ -192,7 +192,7 @@ socket_path = "{}"
         assert!(data_dir.join("databases/nexus_approvals.db").is_file());
         assert_eq!(runtime.approvals.len(), 0);
         assert_eq!(runtime.identity.count_principals().unwrap(), 0);
-        assert_eq!(runtime.identity.schema_version().unwrap(), 2);
+        assert_eq!(runtime.identity.schema_version().unwrap(), 3);
         assert_eq!(runtime.identity.catalog().roles.len(), 4);
     }
 }

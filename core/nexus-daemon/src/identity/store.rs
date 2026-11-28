@@ -14,8 +14,10 @@ use super::catalog::{builtin_catalog, Catalog, CatalogError};
 use crate::control_schema::{
     migrate, restrict_permissions, schema_version, seed_builtin_roles, unix_now, SchemaError,
 };
+use p256::ecdsa::{signature::Verifier, Signature, VerifyingKey};
 use rusqlite::{params, Connection, ErrorCode, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Mutex;
@@ -25,6 +27,10 @@ pub const MAX_DISPLAY_NAME: usize = 128;
 pub const MAX_METADATA_BYTES: usize = 4096;
 pub const MAX_PAIRING_TTL_S: f64 = 300.0;
 pub const DEFAULT_PAIRING_ATTEMPTS: i64 = 5;
+pub const DEVICE_REFRESH_TTL_S: f64 = 30.0 * 24.0 * 60.0 * 60.0;
+pub const DEVICE_ACCESS_TTL_S: f64 = 15.0 * 60.0;
+pub const PAIRING_PROOF_SKEW_MS: u64 = 120_000;
+const REFRESH_NONCE_TTL_S: f64 = 300.0;
 
 const PRINCIPAL_COLUMNS: &str = "id, kind, display_name, role_id, parent_id, status, \
                                  max_autonomy, created_at, updated_at, revoked_at, metadata";
@@ -79,6 +85,10 @@ pub enum IdentityError {
         family_id: String,
         principal_id: String,
     },
+    #[error("prova de refresh inválida")]
+    RefreshInvalidProof,
+    #[error("prova de refresh repetida")]
+    RefreshProofReplay,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -253,6 +263,38 @@ pub struct OwnerBootstrap {
 pub struct LocalOwner {
     pub principal: Principal,
     pub credential_id: String,
+}
+
+/// Resultado do pairing consumido atomicamente com criação de principal,
+/// device e credenciais (os segredos brutos nunca são retornados pelo store).
+#[derive(Debug, Clone, Serialize)]
+pub struct PairedDevice {
+    pub principal: Principal,
+    pub device: Device,
+    pub device_key_credential_id: String,
+    pub refresh_credential_id: String,
+    pub refresh_expires_at: f64,
+}
+
+/// Tokens emitidos pela rotação, sem incluir os segredos brutos.
+#[derive(Debug, Clone, Serialize)]
+pub struct DeviceTokenSet {
+    pub principal_id: String,
+    pub device_id: String,
+    pub access_credential_id: String,
+    pub access_expires_at: f64,
+    pub refresh_credential_id: String,
+    pub refresh_expires_at: f64,
+}
+
+/// Identidade autenticada por um access token de dispositivo.
+#[derive(Debug, Clone, Serialize)]
+pub struct DeviceAccess {
+    pub principal: Principal,
+    pub device: Device,
+    pub scopes: Vec<String>,
+    pub autonomy_level: u8,
+    pub expires_at: f64,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -1029,6 +1071,292 @@ impl IdentityStore {
         Ok(credential)
     }
 
+    /// Verifica a prova P-256 e rotaciona refresh/access em uma transação.
+    /// O nonce assinado é guardado por cinco minutos para que a repetição
+    /// exata de uma requisição capturada não seja confundida com roubo do
+    /// refresh já rotacionado.
+    #[allow(clippy::too_many_arguments)]
+    pub fn rotate_device_tokens(
+        &self,
+        presented_hash: &str,
+        new_refresh_hash: &str,
+        access_hash: &str,
+        signature_hex: &str,
+        nonce: &str,
+        timestamp_ms: u64,
+        now: f64,
+    ) -> Result<DeviceTokenSet, IdentityError> {
+        validate_now(now)?;
+        validate_hash("presented_hash", presented_hash)?;
+        validate_hash("new_refresh_hash", new_refresh_hash)?;
+        validate_hash("access_hash", access_hash)?;
+        validate_short("nonce", nonce, 128)?;
+        if nonce.len() < 16
+            || !nonce
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+            || signature_hex.len() != 128
+            || !signature_hex.bytes().all(|byte| byte.is_ascii_hexdigit())
+        {
+            return Err(IdentityError::RefreshInvalidProof);
+        }
+        if hashes_equal(presented_hash, new_refresh_hash)
+            || hashes_equal(presented_hash, access_hash)
+            || hashes_equal(new_refresh_hash, access_hash)
+        {
+            return Err(IdentityError::Invalid(
+                "hashes dos tokens precisam ser distintos".to_string(),
+            ));
+        }
+
+        let mut conn = self.lock();
+        let tx = conn.transaction()?;
+        let presented = tx
+            .query_row(
+                &format!(
+                    "SELECT {CREDENTIAL_COLUMNS} FROM credentials
+                     WHERE secret_hash = ?1 AND kind = 'refresh'
+                     ORDER BY created_at DESC LIMIT 1"
+                ),
+                params![presented_hash],
+                credential_from_row,
+            )
+            .optional()?
+            .ok_or_else(|| IdentityError::CredentialNotFound("refresh".to_string()))?;
+        let principal = load_principal_conn(&tx, &presented.principal_id)?;
+        if principal.kind != "device" || principal.status != "active" {
+            return Err(IdentityError::RefreshInvalidProof);
+        }
+        let device = tx
+            .query_row(
+                &format!(
+                    "SELECT {DEVICE_COLUMNS} FROM devices
+                     WHERE principal_id = ?1 AND status = 'active'"
+                ),
+                params![principal.id],
+                device_from_row,
+            )
+            .optional()?
+            .ok_or(IdentityError::RefreshInvalidProof)?;
+        let public_key: String = tx
+            .query_row(
+                "SELECT public_key FROM credentials
+                 WHERE principal_id = ?1 AND kind = 'device_key'
+                   AND algorithm = 'p256' AND status = 'active'
+                   AND public_key IS NOT NULL
+                 ORDER BY created_at DESC LIMIT 1",
+                params![principal.id],
+                |row| row.get(0),
+            )
+            .optional()?
+            .ok_or(IdentityError::RefreshInvalidProof)?;
+        let key_bytes = hex::decode(&public_key).ok();
+        let key = key_bytes
+            .as_deref()
+            .and_then(|bytes| VerifyingKey::from_sec1_bytes(bytes).ok());
+        let signature_bytes = hex::decode(signature_hex).ok();
+        let signature = signature_bytes
+            .as_deref()
+            .and_then(|bytes| Signature::from_slice(bytes).ok());
+        let now_ms = (now * 1000.0).round() as u64;
+        let timestamp_valid = timestamp_ms.abs_diff(now_ms) <= PAIRING_PROOF_SKEW_MS;
+        let proof_valid = match (key.as_ref(), signature.as_ref()) {
+            (Some(key), Some(signature)) if timestamp_valid => {
+                let message = format!(
+                    "NEXUS-REFRESH-V1\n{presented_hash}\n{nonce}\n{timestamp_ms}\n{public_key}"
+                );
+                key.verify(message.as_bytes(), signature).is_ok()
+            }
+            _ => false,
+        };
+        if !proof_valid {
+            return Err(IdentityError::RefreshInvalidProof);
+        }
+
+        let nonce_hash = hex::encode(Sha256::digest(nonce.as_bytes()));
+        tx.execute(
+            "DELETE FROM identity_proof_nonces WHERE expires_at <= ?1",
+            params![now],
+        )?;
+        let replayed: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM identity_proof_nonces WHERE nonce_hash = ?1)",
+            params![nonce_hash],
+            |row| row.get(0),
+        )?;
+        if replayed {
+            return Err(IdentityError::RefreshProofReplay);
+        }
+        tx.execute(
+            "INSERT INTO identity_proof_nonces (nonce_hash, principal_id, created_at, expires_at)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![nonce_hash, principal.id, now, now + REFRESH_NONCE_TTL_S],
+        )?;
+
+        if presented.status == "rotated" {
+            let family_id = presented.family_id.clone().ok_or_else(|| {
+                IdentityError::Invalid("refresh rotacionado sem family_id".to_string())
+            })?;
+            tx.execute(
+                "UPDATE credentials SET status = 'revoked', revoked_at = ?2
+                 WHERE family_id = ?1 AND status != 'revoked'",
+                params![family_id, now],
+            )?;
+            tx.execute(
+                "UPDATE credentials SET status = 'revoked', revoked_at = ?2
+                 WHERE principal_id = ?1 AND status != 'revoked'",
+                params![principal.id, now],
+            )?;
+            tx.execute(
+                "UPDATE devices SET status = 'revoked', revoked_at = ?2
+                 WHERE principal_id = ?1 AND status != 'revoked'",
+                params![principal.id, now],
+            )?;
+            tx.execute(
+                "UPDATE principals SET status = 'revoked', revoked_at = ?2, updated_at = ?2
+                 WHERE id = ?1 AND status != 'revoked'",
+                params![principal.id, now],
+            )?;
+            tx.commit()?;
+            return Err(IdentityError::RefreshReuseDetected {
+                family_id,
+                principal_id: principal.id,
+            });
+        }
+        if presented.status != "active" {
+            return Err(IdentityError::RefreshInvalidProof);
+        }
+        if presented.expires_at.is_some_and(|expires| expires <= now) {
+            tx.execute(
+                "UPDATE credentials SET status = 'expired' WHERE id = ?1",
+                params![presented.id],
+            )?;
+            tx.commit()?;
+            return Err(IdentityError::RefreshInvalidProof);
+        }
+
+        let family_id = presented
+            .family_id
+            .clone()
+            .ok_or_else(|| IdentityError::Invalid("refresh ativo sem family_id".to_string()))?;
+        let updated = tx.execute(
+            "UPDATE credentials SET status = 'rotated', last_used_at = ?2
+             WHERE id = ?1 AND status = 'active'",
+            params![presented.id, now],
+        )?;
+        if updated != 1 {
+            return Err(IdentityError::RefreshInvalidProof);
+        }
+        tx.execute(
+            "UPDATE credentials SET status = 'revoked', revoked_at = ?2
+             WHERE principal_id = ?1 AND kind = 'access' AND status = 'active'",
+            params![principal.id, now],
+        )?;
+
+        let refresh_expires_at = now + DEVICE_REFRESH_TTL_S;
+        let refresh_id = format!("cred_{}", Uuid::new_v4().simple());
+        tx.execute(
+            "INSERT INTO credentials (
+                id, principal_id, kind, secret_hash, public_key, algorithm, family_id,
+                rotated_from, status, created_at, last_used_at, expires_at, revoked_at, metadata
+             ) VALUES (?1, ?2, 'refresh', ?3, NULL, NULL, ?4, ?5, 'active', ?6, NULL, ?7, NULL, ?8)",
+            params![
+                refresh_id,
+                principal.id,
+                new_refresh_hash,
+                family_id,
+                presented.id,
+                now,
+                refresh_expires_at,
+                presented.metadata,
+            ],
+        )?;
+        let access_expires_at = now + DEVICE_ACCESS_TTL_S;
+        let access_id = format!("cred_{}", Uuid::new_v4().simple());
+        tx.execute(
+            "INSERT INTO credentials (
+                id, principal_id, kind, secret_hash, public_key, algorithm, family_id,
+                rotated_from, status, created_at, last_used_at, expires_at, revoked_at, metadata
+             ) VALUES (?1, ?2, 'access', ?3, NULL, NULL, ?4, NULL, 'active', ?5, NULL, ?6, NULL, '{}')",
+            params![access_id, principal.id, access_hash, family_id, now, access_expires_at],
+        )?;
+        tx.execute(
+            "UPDATE devices SET last_seen_at = ?2 WHERE id = ?1 AND status = 'active'",
+            params![device.id, now],
+        )?;
+        tx.commit()?;
+        Ok(DeviceTokenSet {
+            principal_id: principal.id,
+            device_id: device.id,
+            access_credential_id: access_id,
+            access_expires_at,
+            refresh_credential_id: refresh_id,
+            refresh_expires_at,
+        })
+    }
+
+    /// Valida access por hash e recalcula escopos efetivos a cada chamada.
+    /// Revogação do principal, do device ou de qualquer pai tem efeito imediato.
+    pub fn validate_device_access(
+        &self,
+        secret_hash: &str,
+        now: f64,
+    ) -> Result<Option<DeviceAccess>, IdentityError> {
+        validate_now(now)?;
+        validate_hash("secret_hash", secret_hash)?;
+        let mut conn = self.lock();
+        let tx = conn.transaction()?;
+        let credential = tx
+            .query_row(
+                &format!(
+                    "SELECT {CREDENTIAL_COLUMNS} FROM credentials
+                     WHERE secret_hash = ?1 AND kind = 'access' AND status = 'active'
+                       AND expires_at > ?2 LIMIT 1"
+                ),
+                params![secret_hash, now],
+                credential_from_row,
+            )
+            .optional()?;
+        let Some(credential) = credential else {
+            return Ok(None);
+        };
+        let principal = load_principal_conn(&tx, &credential.principal_id)?;
+        if principal.kind != "device" || principal.status != "active" {
+            return Ok(None);
+        }
+        let device = tx
+            .query_row(
+                &format!(
+                    "SELECT {DEVICE_COLUMNS} FROM devices
+                     WHERE principal_id = ?1 AND status = 'active'"
+                ),
+                params![principal.id],
+                device_from_row,
+            )
+            .optional()?;
+        let Some(mut device) = device else {
+            return Ok(None);
+        };
+        let scopes = self
+            .effective_scopes_conn(&tx, &principal.id, now, &mut BTreeSet::new())?
+            .into_iter()
+            .collect();
+        let autonomy_level =
+            self.effective_autonomy_conn(&tx, &principal.id, 4, &mut BTreeSet::new())?;
+        tx.execute(
+            "UPDATE devices SET last_seen_at = ?2 WHERE id = ?1 AND status = 'active'",
+            params![device.id, now],
+        )?;
+        device.last_seen_at = Some(now);
+        tx.commit()?;
+        Ok(Some(DeviceAccess {
+            principal,
+            device,
+            scopes,
+            autonomy_level,
+            expires_at: credential.expires_at.unwrap_or_default(),
+        }))
+    }
+
     // -- devices -----------------------------------------------------------
 
     pub fn register_device(
@@ -1042,6 +1370,30 @@ impl IdentityStore {
         now: f64,
     ) -> Result<Device, IdentityError> {
         validate_now(now)?;
+        let conn = self.lock();
+        self.register_device_conn(
+            &conn,
+            principal_id,
+            platform,
+            model,
+            app_version,
+            public_key_fingerprint,
+            constraints,
+            now,
+        )
+    }
+
+    fn register_device_conn(
+        &self,
+        conn: &Connection,
+        principal_id: &str,
+        platform: &str,
+        model: Option<&str>,
+        app_version: Option<&str>,
+        public_key_fingerprint: &str,
+        raw_constraints: &str,
+        now: f64,
+    ) -> Result<Device, IdentityError> {
         validate_short("platform", platform, 64)?;
         if let Some(model) = model {
             validate_short("model", model, 128)?;
@@ -1050,8 +1402,7 @@ impl IdentityStore {
             validate_short("app_version", app_version, 64)?;
         }
         validate_short("public_key_fingerprint", public_key_fingerprint, 256)?;
-        let conn = self.lock();
-        let principal = load_principal_conn(&conn, principal_id)?;
+        let principal = load_principal_conn(conn, principal_id)?;
         if principal.kind != "device" {
             return Err(IdentityError::Invalid(
                 "register_device exige um principal device".to_string(),
@@ -1060,8 +1411,8 @@ impl IdentityStore {
         if principal.status != "active" {
             return Err(IdentityError::PrincipalNotActive(principal_id.to_string()));
         }
-        let role_scopes = role_scopes_conn(&conn, self.catalog, &principal.role_id)?;
-        let constraints = normalize_constraints(constraints, self.catalog, &role_scopes)?;
+        let role_scopes = role_scopes_conn(conn, self.catalog, &principal.role_id)?;
+        let constraints = normalize_constraints(raw_constraints, self.catalog, &role_scopes)?;
         let id = format!("dev_{}", Uuid::new_v4().simple());
         let result = conn.execute(
             "INSERT INTO devices (
@@ -1080,7 +1431,7 @@ impl IdentityStore {
             ],
         );
         match result {
-            Ok(_) => load_device_conn(&conn, &id),
+            Ok(_) => load_device_conn(conn, &id),
             Err(rusqlite::Error::SqliteFailure(error, _))
                 if error.code == ErrorCode::ConstraintViolation =>
             {
@@ -1259,6 +1610,171 @@ impl IdentityStore {
         session.consumed_at = Some(now);
         tx.commit()?;
         Ok(session)
+    }
+
+    /// Verifica PoP P-256 e consome o pairing junto da criação de todas as
+    /// entidades/credenciais numa única transação SQLite.
+    #[allow(clippy::too_many_arguments)]
+    pub fn complete_pairing(
+        &self,
+        session_id: &str,
+        credential_hash: &str,
+        public_key_hex: &str,
+        signature_hex: &str,
+        nonce: &str,
+        timestamp_ms: u64,
+        display_name: &str,
+        platform: &str,
+        model: Option<&str>,
+        app_version: Option<&str>,
+        refresh_hash: &str,
+        now: f64,
+    ) -> Result<PairedDevice, IdentityError> {
+        validate_now(now)?;
+        validate_hash("credential_hash", credential_hash)?;
+        validate_hash("refresh_hash", refresh_hash)?;
+        validate_short("nonce", nonce, 128)?;
+        if nonce.len() < 16
+            || !nonce
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+        {
+            return Err(IdentityError::Invalid(
+                "nonce deve ter 16..=128 caracteres base64url".to_string(),
+            ));
+        }
+        if public_key_hex.len() != 130 || signature_hex.len() != 128 {
+            return Err(IdentityError::Invalid(
+                "public_key/proof devem ser SEC1 uncompressed (65 bytes) e ECDSA raw (64 bytes), em hex".to_string(),
+            ));
+        }
+        validate_short("display_name", display_name, MAX_DISPLAY_NAME)?;
+        validate_short("platform", platform, 64)?;
+        if let Some(model) = model {
+            validate_short("model", model, 128)?;
+        }
+        if let Some(app_version) = app_version {
+            validate_short("app_version", app_version, 64)?;
+        }
+
+        let mut conn = self.lock();
+        let tx = conn.transaction()?;
+        let mut session = load_pairing_conn(&tx, session_id)?;
+        if session.status != "pending" {
+            return match session.status.as_str() {
+                "consumed" => Err(IdentityError::PairingConsumed),
+                "expired" => Err(IdentityError::PairingExpired),
+                other => Err(IdentityError::PairingUnavailable(other.to_string())),
+            };
+        }
+        if session.expires_at <= now || session.attempts >= session.max_attempts {
+            tx.execute(
+                "UPDATE pairing_sessions SET status = 'expired' WHERE id = ?1",
+                params![session_id],
+            )?;
+            tx.commit()?;
+            return Err(IdentityError::PairingExpired);
+        }
+
+        let credential_valid = hashes_equal(credential_hash, &session.secret_hash)
+            || session
+                .code_hash
+                .as_deref()
+                .is_some_and(|stored| hashes_equal(credential_hash, stored));
+        let public_key_bytes = hex::decode(public_key_hex).ok();
+        let signature_bytes = hex::decode(signature_hex).ok();
+        let canonical_key = public_key_bytes
+            .as_ref()
+            .filter(|bytes| bytes.len() == 65 && bytes.first() == Some(&4))
+            .map(hex::encode);
+        let key = public_key_bytes
+            .as_deref()
+            .and_then(|bytes| VerifyingKey::from_sec1_bytes(bytes).ok());
+        let signature = signature_bytes
+            .as_deref()
+            .and_then(|bytes| Signature::from_slice(bytes).ok());
+        let now_ms = (now * 1000.0).round() as u64;
+        let timestamp_valid = timestamp_ms.abs_diff(now_ms) <= PAIRING_PROOF_SKEW_MS;
+        let proof_valid = match (key.as_ref(), signature.as_ref(), canonical_key.as_ref()) {
+            (Some(key), Some(signature), Some(canonical_key)) if timestamp_valid => {
+                let message = format!(
+                    "NEXUS-PAIR-V1\n{session_id}\n{credential_hash}\n{nonce}\n{timestamp_ms}\n{canonical_key}"
+                );
+                key.verify(message.as_bytes(), signature).is_ok()
+            }
+            _ => false,
+        };
+
+        if !credential_valid || !proof_valid {
+            let attempts = session.attempts + 1;
+            let status = if attempts >= session.max_attempts {
+                "expired"
+            } else {
+                "pending"
+            };
+            tx.execute(
+                "UPDATE pairing_sessions SET attempts = ?2, status = ?3 WHERE id = ?1",
+                params![session_id, attempts, status],
+            )?;
+            tx.commit()?;
+            return if status == "expired" {
+                Err(IdentityError::PairingExpired)
+            } else {
+                Err(IdentityError::PairingInvalidProof)
+            };
+        }
+
+        let pairing_constraints = constraints_from_raw(&session.constraints)?;
+        let max_autonomy = pairing_constraints.max_autonomy.unwrap_or_default();
+        let principal = self.create_principal_conn(
+            &tx,
+            &NewPrincipal::new("device", display_name, &session.role_id, max_autonomy)
+                .with_parent(session.created_by.clone()),
+            now,
+        )?;
+        let public_key = canonical_key.expect("chave validada");
+        let fingerprint = hex::encode(Sha256::digest(public_key_bytes.as_deref().unwrap()));
+        let device = self.register_device_conn(
+            &tx,
+            &principal.id,
+            platform,
+            model,
+            app_version,
+            &fingerprint,
+            &session.constraints,
+            now,
+        )?;
+
+        let mut device_key = NewCredential::new(&principal.id, "device_key");
+        device_key.public_key = Some(public_key);
+        device_key.algorithm = Some("p256".to_string());
+        let device_key = self.issue_credential_conn(&tx, &device_key, now)?;
+
+        let refresh_expires_at = now + DEVICE_REFRESH_TTL_S;
+        let mut refresh = NewCredential::new(&principal.id, "refresh");
+        refresh.secret_hash = Some(refresh_hash.to_string());
+        refresh.family_id = Some(Uuid::new_v4().to_string());
+        refresh.expires_at = Some(refresh_expires_at);
+        let refresh = self.issue_credential_conn(&tx, &refresh, now)?;
+
+        let consumed = tx.execute(
+            "UPDATE pairing_sessions SET status = 'consumed', consumed_at = ?2
+             WHERE id = ?1 AND status = 'pending'",
+            params![session_id, now],
+        )?;
+        if consumed != 1 {
+            return Err(IdentityError::PairingConsumed);
+        }
+        session.status = "consumed".to_string();
+        session.consumed_at = Some(now);
+        tx.commit()?;
+        Ok(PairedDevice {
+            principal,
+            device,
+            device_key_credential_id: device_key.id,
+            refresh_credential_id: refresh.id,
+            refresh_expires_at,
+        })
     }
 
     pub fn cancel_pairing_session(
@@ -1772,7 +2288,8 @@ fn hashes_equal(left: &str, right: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::control_schema::{SchemaError, APPROVALS_DDL};
+    use crate::control_schema::{SchemaError, APPROVALS_DDL, IDENTITY_DDL};
+    use p256::ecdsa::{signature::Signer, SigningKey};
     use rusqlite::params;
 
     const NOW: f64 = 100.0;
@@ -1826,7 +2343,7 @@ mod tests {
     #[test]
     fn migrations_create_schema_and_seed_builtin_roles() {
         let store = store();
-        assert_eq!(store.schema_version().expect("schema"), 2);
+        assert_eq!(store.schema_version().expect("schema"), 3);
         assert_eq!(store.catalog_version().expect("catalog"), "1.0.0");
         assert_eq!(store.role_scopes("owner").expect("owner").len(), 28);
         assert_eq!(store.role_scopes("family").expect("family").len(), 14);
@@ -1840,7 +2357,7 @@ mod tests {
         let path = dir.path().join("control.db");
         {
             let store = IdentityStore::open(&path).expect("open");
-            assert_eq!(store.schema_version().expect("schema"), 2);
+            assert_eq!(store.schema_version().expect("schema"), 3);
         }
         {
             let store = IdentityStore::open(&path).expect("reopen");
@@ -1852,7 +2369,7 @@ mod tests {
                 row.get(0)
             })
             .expect("versions");
-        assert_eq!(versions, 2);
+        assert_eq!(versions, 3);
         let roles: i64 = conn
             .query_row("SELECT COUNT(*) FROM roles", [], |row| row.get(0))
             .expect("roles");
@@ -1880,6 +2397,43 @@ mod tests {
     }
 
     #[test]
+    fn existing_v2_identity_database_gets_refresh_nonce_migration() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("control-v2.db");
+        {
+            let conn = Connection::open(&path).expect("db v2");
+            conn.execute_batch(APPROVALS_DDL).expect("approvals");
+            conn.execute_batch(IDENTITY_DDL).expect("identity v2");
+            conn.execute_batch(
+                "ALTER TABLE approvals ADD COLUMN principal_id TEXT;
+                 ALTER TABLE approvals ADD COLUMN device_id TEXT;
+                 ALTER TABLE approvals ADD COLUMN required_scope TEXT;
+                 ALTER TABLE approvals ADD COLUMN decided_by_principal_id TEXT;
+                 CREATE TABLE schema_migrations (
+                    version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at REAL NOT NULL
+                 );
+                 INSERT INTO schema_migrations VALUES (1, 't6_approvals', 1.0);
+                 INSERT INTO schema_migrations VALUES (2, 't8_identity', 2.0);",
+            )
+            .expect("histórico v2");
+        }
+
+        let store = IdentityStore::open(&path).expect("migrar para v3");
+        assert_eq!(store.schema_version().expect("schema"), 3);
+        drop(store);
+        let conn = Connection::open(&path).expect("db migrado");
+        let table: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master
+                 WHERE type = 'table' AND name = 'identity_proof_nonces'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("tabela nonce");
+        assert_eq!(table, 1);
+    }
+
+    #[test]
     fn legacy_approval_db_is_adopted_as_version_one() {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("legacy.db");
@@ -1888,7 +2442,7 @@ mod tests {
             conn.execute_batch(APPROVALS_DDL).expect("t6 ddl");
         }
         let store = IdentityStore::open(&path).expect("migrate legacy");
-        assert_eq!(store.schema_version().expect("schema"), 2);
+        assert_eq!(store.schema_version().expect("schema"), 3);
         drop(store);
         let conn = Connection::open(&path).expect("db");
         let version: i64 = conn
@@ -1896,7 +2450,7 @@ mod tests {
                 row.get(0)
             })
             .expect("version");
-        assert_eq!(version, 2);
+        assert_eq!(version, 3);
     }
 
     #[test]
@@ -2502,6 +3056,111 @@ mod tests {
     }
 
     #[test]
+    fn pairing_completion_verifies_possession_and_commits_atomically() {
+        let store = store();
+        let owner = owner(&store);
+        let secret_hash = hash('a');
+        let refresh_hash = hash('d');
+        let session = store
+            .create_pairing_session(
+                &NewPairingSession {
+                    role_id: "family".to_string(),
+                    created_by: owner.id.clone(),
+                    secret_hash: secret_hash.clone(),
+                    code_hash: None,
+                    constraints: r#"{"max_autonomy":1,"scopes":["tools.read"]}"#.to_string(),
+                    ttl_s: 300.0,
+                },
+                NOW,
+            )
+            .expect("pairing");
+        let signing_key = SigningKey::from_bytes((&[1_u8; 32]).into()).unwrap();
+        let public_key = hex::encode(signing_key.verifying_key().to_encoded_point(false));
+        let nonce = "nonce_1234567890abcdef";
+        let timestamp_ms = (NOW * 1000.0) as u64;
+        let message = format!(
+            "NEXUS-PAIR-V1\n{}\n{}\n{}\n{}\n{}",
+            session.id, secret_hash, nonce, timestamp_ms, public_key
+        );
+
+        let invalid = store.complete_pairing(
+            &session.id,
+            &secret_hash,
+            &public_key,
+            &"00".repeat(64),
+            nonce,
+            timestamp_ms,
+            "Moto G34",
+            "android",
+            Some("Moto G34"),
+            Some("1.0"),
+            &refresh_hash,
+            NOW,
+        );
+        assert!(matches!(invalid, Err(IdentityError::PairingInvalidProof)));
+        assert_eq!(store.list_principals(None, None).unwrap().len(), 1);
+        assert!(store.list_devices(None).unwrap().is_empty());
+        assert_eq!(store.get_pairing_session(&session.id).unwrap().attempts, 1);
+
+        let signature: Signature = signing_key.sign(message.as_bytes());
+        let paired = store
+            .complete_pairing(
+                &session.id,
+                &secret_hash,
+                &public_key,
+                &hex::encode(signature.to_bytes()),
+                nonce,
+                timestamp_ms,
+                "Moto G34",
+                "android",
+                Some("Moto G34"),
+                Some("1.0"),
+                &refresh_hash,
+                NOW,
+            )
+            .expect("pairing concluído");
+        assert_eq!(paired.principal.kind, "device");
+        assert_eq!(
+            paired.principal.parent_id.as_deref(),
+            Some(owner.id.as_str())
+        );
+        assert_eq!(paired.principal.max_autonomy, 1);
+        assert_eq!(paired.device.public_key_fingerprint.len(), 64);
+        assert_eq!(paired.refresh_expires_at, NOW + DEVICE_REFRESH_TTL_S);
+        assert_eq!(
+            store
+                .get_credential(&paired.device_key_credential_id)
+                .unwrap()
+                .public_key
+                .as_deref(),
+            Some(public_key.as_str())
+        );
+        assert!(store
+            .credential_by_hash(&refresh_hash, NOW)
+            .unwrap()
+            .is_some());
+        assert_eq!(
+            store.get_pairing_session(&session.id).unwrap().status,
+            "consumed"
+        );
+        let replay = store.complete_pairing(
+            &session.id,
+            &secret_hash,
+            &public_key,
+            &hex::encode(signature.to_bytes()),
+            nonce,
+            timestamp_ms,
+            "Moto G34",
+            "android",
+            Some("Moto G34"),
+            Some("1.0"),
+            &hash('e'),
+            NOW,
+        );
+        assert!(matches!(replay, Err(IdentityError::PairingConsumed)));
+    }
+
+    #[test]
     fn pairing_attempts_expire_session() {
         let store = store();
         let owner = owner(&store);
@@ -2767,7 +3426,7 @@ mod tests {
         let store = IdentityStore::open(&path).expect("reopen");
         let principal = store.get_principal(&principal_id).expect("persisted");
         assert_eq!(principal.display_name, "Owner");
-        assert_eq!(store.schema_version().expect("schema"), 2);
+        assert_eq!(store.schema_version().expect("schema"), 3);
     }
 
     #[test]

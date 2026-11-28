@@ -88,6 +88,18 @@
     },
     "justification": {
       "type": "string"
+    },
+    "principal_id": {
+      "type": ["string", "null"],
+      "minLength": 1
+    },
+    "device_id": {
+      "type": ["string", "null"],
+      "minLength": 1
+    },
+    "required_scope": {
+      "type": ["string", "null"],
+      "minLength": 1
     }
   }
 }

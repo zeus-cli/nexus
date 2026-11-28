@@ -12,6 +12,7 @@ use super::protocol::{
     protocol_is_compatible, IpcFrame, OutgoingFrame, IPC_PROTOCOL_VERSION, MAX_FRAME_BYTES,
 };
 use crate::approval::ApprovalManager;
+use crate::contracts::{AuthorizationRequest, AuthorizationResult};
 use crate::control_schema::unix_now;
 use crate::events::bus::Pattern;
 use crate::events::{EventBus, EventFabric};
@@ -375,6 +376,31 @@ fn valid_component_id(value: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ':'))
 }
 
+fn scoped_durable_subscriber_id(
+    state: &ServerState,
+    client_id: &str,
+    subscriber_id: &str,
+) -> Result<(String, String), String> {
+    if subscriber_id.is_empty()
+        || subscriber_id.len() > 64
+        || !subscriber_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+    {
+        return Err("subscriber_id deve conter 1-64 caracteres ASCII seguros".to_string());
+    }
+    let clients = state.clients.lock().expect("lock de clients");
+    let component_id = clients
+        .get(client_id)
+        .map(|context| context.component_id.as_str())
+        .ok_or_else(|| "cliente IPC não está autenticado".to_string())?;
+    let scoped_id = format!("{component_id}:{subscriber_id}");
+    if scoped_id.len() > 128 {
+        return Err("component_id e subscriber_id excedem o limite combinado".to_string());
+    }
+    Ok((scoped_id, subscriber_id.to_string()))
+}
+
 fn read_frame_line(reader: &mut BufReader<UnixStream>) -> Result<Option<String>, String> {
     loop {
         let mut line = String::new();
@@ -464,6 +490,82 @@ fn handle_frame(
             state.handle.block_on(state.bus.unsubscribe(id));
             Ok(())
         }
+        IpcFrame::DurableSubscribe {
+            subscriber_id,
+            patterns,
+            replay_existing,
+        } => {
+            let (scoped_id, caller_id) =
+                scoped_durable_subscriber_id(state, client_id, subscriber_id)?;
+            state
+                .fabric
+                .store()
+                .register_subscriber(&scoped_id, patterns, *replay_existing)
+                .map_err(|error| format!("inscrição durável: {error}"))?;
+            let cursor = state
+                .fabric
+                .store()
+                .subscriber_cursor(&scoped_id)
+                .map_err(|error| format!("cursor durável: {error}"))?;
+            let _ = out_tx.send(OutgoingFrame::DurableSubscribed {
+                subscriber_id: caller_id,
+                cursor,
+            });
+            Ok(())
+        }
+        IpcFrame::DurablePending {
+            subscriber_id,
+            limit,
+        } => {
+            let (scoped_id, caller_id) =
+                scoped_durable_subscriber_id(state, client_id, subscriber_id)?;
+            let events = state
+                .fabric
+                .store()
+                .pending_for_subscriber(&scoped_id, i64::from(*limit))
+                .map_err(|error| format!("entregas duráveis: {error}"))?;
+            let cursor = state
+                .fabric
+                .store()
+                .subscriber_cursor(&scoped_id)
+                .map_err(|error| format!("cursor durável: {error}"))?;
+            if cursor.is_none() {
+                return Err("assinante durável não registrado".to_string());
+            }
+            let _ = out_tx.send(OutgoingFrame::DurableEventsResponse {
+                subscriber_id: caller_id,
+                events,
+                cursor,
+            });
+            Ok(())
+        }
+        IpcFrame::DurableAck {
+            subscriber_id,
+            event_id,
+        } => {
+            let (scoped_id, caller_id) =
+                scoped_durable_subscriber_id(state, client_id, subscriber_id)?;
+            let acknowledged = state
+                .fabric
+                .store()
+                .acknowledge(&scoped_id, event_id)
+                .map_err(|error| format!("ack durável: {error}"))?;
+            let cursor = state
+                .fabric
+                .store()
+                .subscriber_cursor(&scoped_id)
+                .map_err(|error| format!("cursor durável: {error}"))?;
+            if cursor.is_none() {
+                return Err("assinante durável não registrado".to_string());
+            }
+            let _ = out_tx.send(OutgoingFrame::DurableAckResponse {
+                subscriber_id: caller_id,
+                event_id: event_id.clone(),
+                acknowledged,
+                cursor,
+            });
+            Ok(())
+        }
         IpcFrame::Health => {
             let status = state.health.check(None);
             let _ = out_tx.send(OutgoingFrame::HealthResponse {
@@ -473,7 +575,7 @@ fn handle_frame(
             Ok(())
         }
         IpcFrame::Authorize { request } => {
-            let result = state.gate.authorize_request(request, &state.approvals);
+            let result = authorize_with_identity(state, request);
             let _ = out_tx.send(OutgoingFrame::AuthorizationResponse { result });
             Ok(())
         }
@@ -733,7 +835,188 @@ fn handle_frame(
                 .identity
                 .create_pairing_session(&new, unix_now())
                 .map_err(|error| error.to_string())?;
+            let audit = crate::events::types::Event::new(
+                "identity.pairing.created",
+                "nexus-daemon",
+                serde_json::json!({
+                    "session_id": session.id.clone(),
+                    "role_id": session.role_id.clone(),
+                    "actor_id": session.created_by.clone(),
+                    "expires_at": session.expires_at,
+                }),
+            );
+            if let Err(error) = state
+                .handle
+                .block_on(state.fabric.emit(audit, DEDUP_WINDOW_SECONDS))
+            {
+                warn!(component = "identity", session_id = %session.id, %error, "pairing criado, mas evento de auditoria não persistiu");
+            }
             let _ = out_tx.send(OutgoingFrame::IdentityPairingResponse { session });
+            Ok(())
+        }
+        IpcFrame::IdentityPairComplete {
+            session_id,
+            credential_hash,
+            refresh_hash,
+            public_key,
+            proof,
+            nonce,
+            timestamp_ms,
+            display_name,
+            platform,
+            model,
+            app_version,
+        } => {
+            let result = state.identity.complete_pairing(
+                session_id,
+                credential_hash,
+                public_key,
+                proof,
+                nonce,
+                *timestamp_ms,
+                display_name,
+                platform,
+                model.as_deref(),
+                app_version.as_deref(),
+                refresh_hash,
+                unix_now(),
+            );
+            match result {
+                Ok(paired) => {
+                    let audit = crate::events::types::Event::new(
+                        "identity.device.paired",
+                        "nexus-daemon",
+                        serde_json::json!({
+                            "session_id": session_id,
+                            "principal_id": paired.principal.id.clone(),
+                            "device_id": paired.device.id.clone(),
+                            "device_key_credential_id": paired.device_key_credential_id.clone(),
+                            "refresh_credential_id": paired.refresh_credential_id.clone(),
+                        }),
+                    );
+                    if let Err(error) = state
+                        .handle
+                        .block_on(state.fabric.emit(audit, DEDUP_WINDOW_SECONDS))
+                    {
+                        warn!(component = "identity", %session_id, %error, "pairing concluído, mas evento de auditoria não persistiu");
+                    }
+                    let _ = out_tx.send(OutgoingFrame::IdentityPairedResponse {
+                        valid: true,
+                        reason: None,
+                        paired: Some(paired),
+                    });
+                }
+                Err(IdentityError::PairingInvalidProof)
+                | Err(IdentityError::CredentialNotFound(_)) => {
+                    let _ = out_tx.send(OutgoingFrame::IdentityPairedResponse {
+                        valid: false,
+                        reason: Some("invalid_credentials".to_string()),
+                        paired: None,
+                    });
+                }
+                Err(IdentityError::PairingExpired) => {
+                    let _ = out_tx.send(OutgoingFrame::IdentityPairedResponse {
+                        valid: false,
+                        reason: Some("pairing_expired".to_string()),
+                        paired: None,
+                    });
+                }
+                Err(IdentityError::PairingConsumed) => {
+                    let _ = out_tx.send(OutgoingFrame::IdentityPairedResponse {
+                        valid: false,
+                        reason: Some("pairing_consumed".to_string()),
+                        paired: None,
+                    });
+                }
+                Err(IdentityError::PairingNotFound(_))
+                | Err(IdentityError::PairingUnavailable(_)) => {
+                    let _ = out_tx.send(OutgoingFrame::IdentityPairedResponse {
+                        valid: false,
+                        reason: Some("invalid_credentials".to_string()),
+                        paired: None,
+                    });
+                }
+                Err(error) => return Err(error.to_string()),
+            }
+            Ok(())
+        }
+        IpcFrame::IdentityTokenRotate {
+            presented_hash,
+            new_refresh_hash,
+            access_hash,
+            proof,
+            nonce,
+            timestamp_ms,
+        } => {
+            let result = state.identity.rotate_device_tokens(
+                presented_hash,
+                new_refresh_hash,
+                access_hash,
+                proof,
+                nonce,
+                *timestamp_ms,
+                unix_now(),
+            );
+            match result {
+                Ok(tokens) => {
+                    emit_identity_audit(
+                        state,
+                        "identity.token.rotated",
+                        serde_json::json!({
+                            "principal_id": tokens.principal_id,
+                            "device_id": tokens.device_id,
+                            "access_credential_id": tokens.access_credential_id,
+                            "refresh_credential_id": tokens.refresh_credential_id,
+                        }),
+                    );
+                    let _ = out_tx.send(OutgoingFrame::IdentityTokenResponse {
+                        valid: true,
+                        reason: None,
+                        tokens: Some(tokens),
+                    });
+                }
+                Err(IdentityError::RefreshReuseDetected {
+                    family_id,
+                    principal_id,
+                }) => {
+                    emit_identity_audit(
+                        state,
+                        "identity.credential.reuse_detected",
+                        serde_json::json!({
+                            "principal_id": principal_id,
+                            "family_id": family_id,
+                            "device_revoked": true,
+                        }),
+                    );
+                    let _ = out_tx.send(OutgoingFrame::IdentityTokenResponse {
+                        valid: false,
+                        reason: Some("refresh_reuse".to_string()),
+                        tokens: None,
+                    });
+                }
+                Err(
+                    IdentityError::RefreshInvalidProof
+                    | IdentityError::RefreshProofReplay
+                    | IdentityError::CredentialNotFound(_)
+                    | IdentityError::PrincipalNotActive(_)
+                    | IdentityError::DeviceNotFound(_),
+                ) => {
+                    let _ = out_tx.send(OutgoingFrame::IdentityTokenResponse {
+                        valid: false,
+                        reason: Some("invalid_credentials".to_string()),
+                        tokens: None,
+                    });
+                }
+                Err(error) => return Err(error.to_string()),
+            }
+            Ok(())
+        }
+        IpcFrame::IdentityAccessValidate { token_hash } => {
+            let access = state
+                .identity
+                .validate_device_access(token_hash, unix_now())
+                .map_err(|error| error.to_string())?;
+            let _ = out_tx.send(OutgoingFrame::IdentityAccessResponse { access });
             Ok(())
         }
         IpcFrame::IdentityInitOwner {
@@ -820,6 +1103,79 @@ fn require_identity_scope(
         Ok(())
     } else {
         Err(format!("ator {actor_id} não possui o escopo {scope}"))
+    }
+}
+
+fn authorize_with_identity(
+    state: &ServerState,
+    request: &AuthorizationRequest,
+) -> AuthorizationResult {
+    let Some(principal_id) = request.principal_id.as_deref() else {
+        return state.gate.authorize_request(request, &state.approvals);
+    };
+
+    let principal = match state.identity.get_principal(principal_id) {
+        Ok(principal) if principal.status == "active" => principal,
+        Ok(_) => return identity_denied("principal não está ativo"),
+        Err(error) => return identity_denied(&format!("principal inválido: {error}")),
+    };
+    if principal.kind == "device" && request.device_id.is_none() {
+        return identity_denied("device_id obrigatório para principal device");
+    }
+    if principal.kind != "device" && request.device_id.is_some() {
+        return identity_denied("device_id não pertence a principal não-device");
+    }
+    if let Some(device_id) = request.device_id.as_deref() {
+        let devices = match state.identity.list_devices(Some(principal_id)) {
+            Ok(devices) => devices,
+            Err(error) => return identity_denied(&format!("falha ao validar device: {error}")),
+        };
+        if !devices
+            .iter()
+            .any(|device| device.id == device_id && device.status == "active")
+        {
+            return identity_denied("device ausente, revogado ou não vinculado ao principal");
+        }
+    }
+
+    let scopes = match state.identity.effective_scopes(principal_id, unix_now()) {
+        Ok(scopes) => scopes,
+        Err(error) => return identity_denied(&format!("escopos indisponíveis: {error}")),
+    };
+    let operation_scope = match request.access_level.as_str() {
+        "READ" => "tools.read",
+        "WRITE" => "tools.write",
+        _ => return identity_denied("access_level inválido"),
+    };
+    if !scopes.contains(operation_scope) {
+        return identity_denied(&format!("escopo obrigatório ausente: {operation_scope}"));
+    }
+    if let Some(required_scope) = request.required_scope.as_deref() {
+        if !scopes.contains(required_scope) {
+            return identity_denied(&format!("escopo obrigatório ausente: {required_scope}"));
+        }
+    }
+
+    let autonomy_level = match state
+        .identity
+        .effective_autonomy(principal_id, request.autonomy_level)
+    {
+        Ok(level) => level,
+        Err(error) => return identity_denied(&format!("autonomia indisponível: {error}")),
+    };
+    let mut bounded = request.clone();
+    bounded.autonomy_level = autonomy_level;
+    state.gate.authorize_request(&bounded, &state.approvals)
+}
+
+fn identity_denied(reason: &str) -> AuthorizationResult {
+    AuthorizationResult {
+        decision: "DENIED".to_string(),
+        request_id: uuid::Uuid::new_v4().simple().to_string(),
+        reason: format!("identity authorization failed: {reason}"),
+        approved: false,
+        execution_id: None,
+        metadata: serde_json::json!({}),
     }
 }
 
@@ -966,6 +1322,9 @@ mod tests {
             net_scope: "NONE".to_string(),
             resource_limits: "default".to_string(),
             justification: "test".to_string(),
+            principal_id: None,
+            device_id: None,
+            required_scope: None,
         })
         .unwrap()
     }
@@ -1699,6 +2058,9 @@ mod tests {
                 resource_limits: "default".to_string(),
                 policy_version: "1.0".to_string(),
                 justification: "test".to_string(),
+                principal_id: None,
+                device_id: None,
+                required_scope: None,
             };
             send(
                 &mut stream,
