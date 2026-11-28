@@ -189,7 +189,6 @@ class ExecutionGate:
         ``execute()`` com o mesmo request_id para realizar a operação.
         """
         request_id = uuid.uuid4().hex
-        started = time.monotonic()
 
         # 1. IDENTITY VERIFICATION
         identity_ok = await self._verify_identity(component_id)
@@ -731,7 +730,6 @@ class ExecutionGate:
         execution = self._executions.get(request_id)
         if execution is None:
             raise ExecutionGateError(f"execution not found or not authorized: {request_id}")
-        tool_id = execution["tool_id"]
         params = execution["params"]
 
         # Aplica CLAIMED → CONSUMED (STARTING) antes do lançamento. No modo
@@ -942,9 +940,7 @@ class ExecutionGate:
         (CPU, RAM, GPU, disco, rede).
         """
         # Validação básica: resource_limits não pode ser vazio quando informado.
-        if resource_limits and resource_limits not in ("default", "low", "medium", "high"):
-            return False
-        return True
+        return not (resource_limits and resource_limits not in ("default", "low", "medium", "high"))
 
     async def _audit(self, kind: str, payload: Mapping[str, Any]) -> None:
         """Registra evento de auditoria no EventStore."""

@@ -171,13 +171,6 @@ class IntentEngine:
             return IntentType.UNKNOWN, 0.2
 
         # Confiança baseada na força da correspondência.
-        total_keywords = sum(len(v) for v in (
-            self._execution_keywords,
-            self._simulation_keywords,
-            self._planning_keywords,
-            self._analysis_keywords,
-            self._memory_keywords,
-        ))
         confidence = min(0.95, 0.5 + 0.1 * best_score)
         return best, confidence
 

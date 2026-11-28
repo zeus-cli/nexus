@@ -93,9 +93,7 @@ class SimulationClock:
         """Verifica se o clock deve parar com base nos limites."""
         if self.max_steps is not None and self.step_count >= self.max_steps:
             return True
-        if self.max_duration is not None and self.current_time >= self.max_duration:
-            return True
-        return False
+        return bool(self.max_duration is not None and self.current_time >= self.max_duration)
 
     def elapsed_real(self) -> float:
         """Retorna o tempo real decorrido desde o início (excluindo pausas)."""

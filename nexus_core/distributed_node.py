@@ -122,9 +122,7 @@ class DistributedNode:
             return False
         if self.resources.ram_available_mb < required_ram_mb:
             return False
-        if self.resources.cpu_percent > 90.0:
-            return False
-        return True
+        return not self.resources.cpu_percent > 90.0
 
 
 class NodeError(Exception):

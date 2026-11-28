@@ -292,7 +292,7 @@ class CognitiveCore:
                                     severity=Severity.INFO
                                 )
                             )
-                            raise ae
+                            raise
                         
                     all_results = [step_results_map.get(i, StepResult(step=plan[i], output="Not executed", success=False)) for i in range(len(plan))]
                     
@@ -508,8 +508,8 @@ class CognitiveCore:
             try:
                 res = await self._automation.run(tool_id, args=(), approval_id=approval_id, task_id=task_id)
                 return StepResult(step=step, output=f"Exit: {res.exit_code}\nStdout: {res.stdout}\nStderr: {res.stderr}", success=res.exit_code == 0)
-            except ApprovalRequired as ae:
-                raise ae
+            except ApprovalRequired:
+                raise
             except Exception as e:
                 return StepResult(step=step, output="", success=False, error=str(e))
         

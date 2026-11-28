@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum, auto
-from typing import Any
+from typing import Any, ClassVar
 
 
 class ApprovalRequirement(Enum):
@@ -84,7 +84,7 @@ class DecisionEngine:
     """Compara decisões candidatas e recomenda a melhor."""
 
     # Pesos para cada critério (soma = 1.0).
-    _WEIGHTS = {
+    _WEIGHTS: ClassVar[dict[str, float]] = {
         "evidence_quality": 0.20,
         "operational_risk": 0.20,
         "reversibility": 0.15,
@@ -94,14 +94,14 @@ class DecisionEngine:
         "constraints": 0.10,
     }
 
-    _RISK_PENALTY = {
+    _RISK_PENALTY: ClassVar[dict[str, float]] = {
         "low": 0.0,
         "medium": 0.2,
         "high": 0.5,
         "critical": 0.9,
     }
 
-    _RESOURCE_PENALTY = {
+    _RESOURCE_PENALTY: ClassVar[dict[str, float]] = {
         "low": 0.0,
         "medium": 0.15,
         "high": 0.4,

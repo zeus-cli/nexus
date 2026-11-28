@@ -1,10 +1,8 @@
 
 import asyncio
-from unittest.mock import AsyncMock
 
 from nexus_core.memory.records import MemoryStore
 from nexus_core.memory.store import Database
-from nexus_core.recorder import EventRecorder
 
 
 async def run_benchmark():
@@ -13,7 +11,6 @@ async def run_benchmark():
     db.connect()
     db.migrate()
     
-    recorder = AsyncMock(spec=EventRecorder)
     import os
     import shutil
     vector_dir = "/tmp/nexus_benchmark_vectors"

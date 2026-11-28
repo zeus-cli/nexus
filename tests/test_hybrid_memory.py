@@ -1,10 +1,8 @@
 
 import asyncio
-from unittest.mock import AsyncMock
 
 from nexus_core.memory.records import MemoryStore
 from nexus_core.memory.store import Database
-from nexus_core.recorder import EventRecorder
 
 
 async def test_hybrid_search():
@@ -12,9 +10,6 @@ async def test_hybrid_search():
     db = Database(":memory:")
     db.connect()
     db.migrate()
-    
-    # Mock recorder
-    recorder = AsyncMock(spec=EventRecorder)
     
     # Init MemoryStore (using a temp dir for LanceDB)
     import os

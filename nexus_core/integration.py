@@ -175,7 +175,6 @@ class NEXUSIntegration:
             )
 
             # Verifica autorização via Execution Gate antes de executar.
-            manifest = self.agent_registry.get_manifest(agent_id)
             gate = await self.execution_gate.authorize(
                 component_id=f"agent-{agent_id}",
                 tool_id="agent.execute",

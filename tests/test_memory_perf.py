@@ -23,10 +23,6 @@ async def run_performance_test():
         shutil.rmtree(vector_dir)
     os.makedirs(vector_dir)
     
-    # Mock recorder
-    from unittest.mock import AsyncMock
-    recorder = AsyncMock()
-    
     store = MemoryStore(db, vector_dir=vector_dir)
     
     # Populate with 500 dummy records to have a realistic scale

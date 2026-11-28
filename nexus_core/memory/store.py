@@ -7,7 +7,7 @@ import threading
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Self
 
 from ..event_fabric_schema import EVENT_FABRIC_STATEMENTS
 from ..knowledge_schema import KNOWLEDGE_GRAPH_STATEMENTS
@@ -109,7 +109,7 @@ class Database:
                 self._conn.close()
                 self._conn = None
 
-    def __enter__(self) -> Database:
+    def __enter__(self) -> Self:
         self.connect()
         return self
 

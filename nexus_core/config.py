@@ -509,7 +509,7 @@ def _parse_llm(raw: Mapping[str, Any]) -> LlmConfig:
             if parsed_url.scheme not in {"http", "https"} or not parsed_url.hostname:
                 raise ConfigError(f"{label}.base_url deve ser uma URL http(s) válida")
             try:
-                parsed_url.port
+                _ = parsed_url.port
             except ValueError as exc:
                 raise ConfigError(f"{label}.base_url possui porta inválida") from exc
             if parsed_url.username or parsed_url.password or parsed_url.query or parsed_url.fragment:

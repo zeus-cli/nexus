@@ -99,9 +99,7 @@ class Event:
             canonical_payload = rfc8785.dumps(dict(self.payload)).decode("utf-8")
         except (TypeError, ValueError):
             return None
-        material = "\x1f".join(
-            (self.kind, self.source, self.severity.value, canonical_payload)
-        )
+        material = f"{self.kind}\x1f{self.source}\x1f{self.severity.value}\x1f{canonical_payload}"
         return hashlib.sha256(material.encode("utf-8")).hexdigest()
 
     def to_dict(self) -> dict[str, Any]:
@@ -123,7 +121,7 @@ def parse_timestamp(value: Any, label: str = "timestamp") -> datetime:
         parsed = value
     elif isinstance(value, str) and value.strip():
         try:
-            parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+            parsed = datetime.fromisoformat(value.strip())
         except ValueError as exc:
             raise ValueError(f"{label} inválido: {value!r}") from exc
     else:

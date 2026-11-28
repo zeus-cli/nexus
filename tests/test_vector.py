@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import ClassVar
+
 import numpy as np
 import pytest
 
@@ -10,7 +12,7 @@ from nexus_core.memory.vector import VectorStore
 
 def test_table_names_supports_new_and_old_lancedb_apis() -> None:
     class Listing:
-        tables = ["memories"]
+        tables: ClassVar[list[str]] = ["memories"]
 
     class NewDatabase:
         def list_tables(self):

@@ -216,12 +216,12 @@ class ContextEngine:
         """Ranqueamento simples baseado em sobreposição de palavras-chave."""
         if not query or not content:
             return 0.0
-        query_terms = set(
+        query_terms = {
             t for t in re.findall(r"[\w-]+", query.lower()) if len(t) > 2
-        )
-        content_terms = set(
+        }
+        content_terms = {
             t for t in re.findall(r"[\w-]+", content.lower()) if len(t) > 2
-        )
+        }
         if not query_terms:
             return 0.0
         overlap = len(query_terms & content_terms)

@@ -165,7 +165,7 @@ def test_distributed_resource_monitor_cluster_view():
         gpu_memory_mb=8192.0, disk_free_mb=100000.0, disk_total_mb=500000.0,
         network_mbps=None, updated_at=100.0,
     )
-    mgr.heartbeat("n1" if mgr.get_node("n1") else list(mgr.list_nodes())[0].node_id, resources=res1)
+    mgr.heartbeat("n1" if mgr.get_node("n1") else next(iter(mgr.list_nodes())).node_id, resources=res1)
     # Encontra o nó correto pelo endereço.
     nodes = mgr.list_nodes()
     mgr.heartbeat(nodes[0].node_id, resources=res1)

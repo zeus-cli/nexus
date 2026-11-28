@@ -322,7 +322,7 @@ def test_scenario_manager():
     assert sm.list_baselines() == [s]
     assert sm.list_alternatives() == []
 
-    alt = sm.create_scenario(
+    sm.create_scenario(
         name="alt",
         world_id="w-1",
         is_baseline=False,

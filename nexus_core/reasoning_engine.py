@@ -268,8 +268,8 @@ class ReasoningEngine:
                 pass
         # Fallback heurístico.
         return (
-            f"Based on the analysis, the goal '{goal}' can be approached using "
-            "the available evidence and assumptions.",
+            (f"Based on the analysis, the goal '{goal}' can be approached using "
+            "the available evidence and assumptions."),
             0.6,
         )
 

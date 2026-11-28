@@ -138,22 +138,20 @@ class Scheduler:
             raise SchedulerError(
                 f"target excede o limite de {max_target_length} caracteres para {kind}"
             )
-        if interval_s is not None:
-            if (
-                isinstance(interval_s, bool)
-                or not isinstance(interval_s, (int, float))
-                or not math.isfinite(interval_s)
-                or not 1.0 <= interval_s <= 31_536_000
-            ):
-                raise SchedulerError("interval_s deve estar entre 1 e 31536000 segundos")
-        if start_at is not None:
-            if (
-                isinstance(start_at, bool)
-                or not isinstance(start_at, (int, float))
-                or not math.isfinite(start_at)
-                or start_at < 0
-            ):
-                raise SchedulerError("start_at deve ser um timestamp Unix finito e não negativo")
+        if interval_s is not None and (
+            isinstance(interval_s, bool)
+            or not isinstance(interval_s, (int, float))
+            or not math.isfinite(interval_s)
+            or not 1.0 <= interval_s <= 31_536_000
+        ):
+            raise SchedulerError("interval_s deve estar entre 1 e 31536000 segundos")
+        if start_at is not None and (
+            isinstance(start_at, bool)
+            or not isinstance(start_at, (int, float))
+            or not math.isfinite(start_at)
+            or start_at < 0
+        ):
+            raise SchedulerError("start_at deve ser um timestamp Unix finito e não negativo")
         if metadata is not None and not isinstance(metadata, dict):
             raise SchedulerError("metadata deve ser um objeto")
         if task_id is not None and (
