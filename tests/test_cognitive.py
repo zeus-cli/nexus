@@ -1,10 +1,10 @@
 from __future__ import annotations
-from unittest.mock import AsyncMock, MagicMock
 
 import asyncio
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock
 
 from nexus_core.cognitive import CognitiveCore
 from nexus_core.config import ChainLink, LlmConfig, ProviderConfig

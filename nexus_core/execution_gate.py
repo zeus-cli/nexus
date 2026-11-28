@@ -311,7 +311,9 @@ class ExecutionGate:
         if approval_id is not None:
             # O chamador já possui uma aprovação humana. Validamos o vínculo
             # criptográfico e o estado antes de autorizar; não criamos outra.
-            if not self._approval_manager.verify_action(approval_id, approval_req):
+            if not await asyncio.to_thread(
+                self._approval_manager.verify_action, approval_id, approval_req
+            ):
                 await self._audit(
                     "security.execution.approval_denied",
                     {
@@ -330,7 +332,9 @@ class ExecutionGate:
                     reason="approval verification failed",
                 )
 
-            approval_record = self._approval_manager.get_request(approval_id)
+            approval_record = await asyncio.to_thread(
+                self._approval_manager.get_request, approval_id
+            )
             expires_at = (approval_record or {}).get("expires_at") or 0.0
             if (
                 approval_record is None
@@ -368,7 +372,9 @@ class ExecutionGate:
             )
         elif approval_required:
             # Cria solicitação de aprovação HITL.
-            rid = self._approval_manager.request_approval(approval_req)
+            rid = await asyncio.to_thread(
+                self._approval_manager.request_approval, approval_req
+            )
             # A execução precisa sobreviver à decisão humana para que o
             # chamador possa retomá-la com ``execute(request_id)``.
             self._executions[request_id] = {
@@ -508,7 +514,7 @@ class ExecutionGate:
         )
         try:
             assert self._control_plane is not None
-            result = self._control_plane.authorize(wire)
+            result = await asyncio.to_thread(self._control_plane.authorize, wire)
         except Exception as exc:  # fail-closed: sem daemon, sem autorização
             await self._audit(
                 "security.execution.control_plane_unavailable",
@@ -662,13 +668,16 @@ class ExecutionGate:
                 assert self._control_plane is not None
                 try:
                     if status == "pending_approval":
-                        self._control_plane.approval_claim(
+                        await asyncio.to_thread(
+                            self._control_plane.approval_claim,
                             approval_id,
                             approval_request_to_wire(approval_req)
                             if isinstance(approval_req, ApprovalRequest)
                             else None,
                         )
-                    body = self._control_plane.execution_start(approval_id)
+                    body = await asyncio.to_thread(
+                        self._control_plane.execution_start, approval_id
+                    )
                 except Exception as exc:
                     raise ExecutionGateError(
                         "control plane unavailable; refusing to execute: "
@@ -690,11 +699,15 @@ class ExecutionGate:
             }
 
         if status == "pending_approval":
-            if not approval_id or not self._approval_manager.claim_approval(approval_id):
+            if not approval_id or not await asyncio.to_thread(
+                self._approval_manager.claim_approval, approval_id
+            ):
                 raise ExecutionGateError(
                     f"approval {approval_id} not available, expired or already consumed"
                 )
-            self._approval_manager.mark_starting(approval_id)
+            await asyncio.to_thread(
+                self._approval_manager.mark_starting, approval_id
+            )
         elif status != "authorized":
             raise ExecutionGateError(
                 f"execution {request_id} not in authorized state: {status}"
@@ -816,7 +829,8 @@ class ExecutionGate:
             if approval_id:
                 assert self._control_plane is not None
                 try:
-                    self._control_plane.execution_complete(
+                    await asyncio.to_thread(
+                        self._control_plane.execution_complete,
                         approval_id,
                         "COMPLETED" if success else "FAILED",
                         summary=summary,
@@ -827,7 +841,8 @@ class ExecutionGate:
                         f"committed for approval {approval_id}: {exc}"
                     ) from exc
         elif approval_id and not execution.get("approval_managed_externally"):
-            self._approval_manager.update_execution_status(
+            await asyncio.to_thread(
+                self._approval_manager.update_execution_status,
                 approval_id,
                 ExecutionStatus.COMPLETED if success else ExecutionStatus.FAILED,
                 summary=summary,

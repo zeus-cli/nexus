@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import curses
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from .app import NexusRuntime, health
@@ -32,7 +32,7 @@ def _draw(screen: Any, runtime: NexusRuntime, panel: str, offset: int) -> None:
     )
     screen.addnstr(2, 0, "─" * max(0, width - 1), max(0, width - 1), curses.A_DIM)
     rows: list[str] = []
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     if panel == "status":
         report = health(runtime)

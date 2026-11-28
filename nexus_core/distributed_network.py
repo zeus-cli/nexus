@@ -20,13 +20,14 @@ import asyncio
 import json
 import time
 import uuid
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import Any, Callable, Mapping
+from typing import Any
 
 import websockets
 
+from .distributed_node import NodeRole
 from .events import Event, parse_timestamp
-from .distributed_node import DistributedNode, NodeRole, NodeStatus
 
 
 @dataclass(frozen=True, slots=True)
@@ -313,11 +314,7 @@ class DistributedNetworkClient:
                 except json.JSONDecodeError:
                     continue
                 msg_type = data.get("type")
-                if msg_type == "hello_ack":
-                    continue
-                elif msg_type == "event_ack":
-                    continue
-                elif msg_type == "heartbeat_ack":
+                if msg_type == "hello_ack" or msg_type == "event_ack" or msg_type == "heartbeat_ack":
                     continue
                 elif msg_type == "event":
                     event = self._event_from_message(data)
@@ -417,10 +414,10 @@ class DistributedNetwork:
 
 
 __all__ = [
-    "DistributedNetwork",
-    "DistributedNetworkServer",
-    "DistributedNetworkClient",
-    "RemoteNodeInfo",
-    "NetworkError",
     "ConnectionError",
+    "DistributedNetwork",
+    "DistributedNetworkClient",
+    "DistributedNetworkServer",
+    "NetworkError",
+    "RemoteNodeInfo",
 ]

@@ -68,7 +68,9 @@ class ApiTestCase(unittest.TestCase):
         self.token = info.token
         self.auth = Authenticator(self.token, self.autonomy_level, source=info.source)
         self.hub = RealtimeHub(self.runtime.bus)
-        self.app = create_app(self.runtime, auth=self.auth, hub=self.hub)
+        self.app = create_app(
+            self.runtime, auth=self.auth, hub=self.hub, identity_token=self.token
+        )
 
         self._client_cm = TestClient(self.app)
         self.client = self._client_cm.__enter__()
@@ -94,6 +96,46 @@ class AuthenticationTest(ApiTestCase):
         self.assertIn("action.id", source)
         self.assertNotIn("action.action_id", source)
         self.assertNotIn("provider.enabled && provider.authorized", source)
+
+    def test_dashboard_navigation_is_addressable_and_accessible(self) -> None:
+        page = self.client.get("/")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn('class="skip-link" href="#main-content"', page.text)
+        self.assertIn('<nav class="sidebar-nav" aria-label="Seções do painel">', page.text)
+        for name in (
+            "overview",
+            "tasks",
+            "memory",
+            "events",
+            "models",
+            "automation",
+            "agents",
+            "simulations",
+            "security",
+            "logs",
+            "config",
+        ):
+            self.assertIn(f'data-panel="{name}" aria-controls="panel-{name}"', page.text)
+            self.assertIn(f'id="panel-{name}" aria-labelledby="heading-{name}"', page.text)
+            self.assertIn(f'id="heading-{name}" tabindex="-1"', page.text)
+        self.assertIn('id="notice" class="notice" role="status" aria-live="polite"', page.text)
+
+    def test_dashboard_realtime_client_matches_websocket_protocol(self) -> None:
+        asset = self.client.get("/assets/app.js")
+        self.assertEqual(asset.status_code, 200)
+        source = asset.text
+        self.assertIn("/api/v1/ws/events?replay=30", source)
+        self.assertIn('JSON.stringify({ type: "auth", token: state.token })', source)
+        self.assertIn('frame.type === "auth.ok"', source)
+        self.assertIn('frame.type === "events.dropped"', source)
+        self.assertIn("scheduleRealtimeReconnect", source)
+
+    def test_dashboard_styles_include_mobile_navigation_and_reduced_motion(self) -> None:
+        asset = self.client.get("/assets/app.css")
+        self.assertEqual(asset.status_code, 200)
+        self.assertIn("@media (max-width: 680px)", asset.text)
+        self.assertIn(".sidebar-nav { flex-direction: row;", asset.text)
+        self.assertIn("@media (prefers-reduced-motion: reduce)", asset.text)
 
     def test_health_is_open(self) -> None:
         response = self.client.get("/health")
@@ -124,6 +166,279 @@ class AuthenticationTest(ApiTestCase):
         response = self.client.get("/api/v1/config", headers=self.headers)
         self.assertEqual(response.status_code, 200)
         self.assertNotIn(self.token, json.dumps(response.json()))
+
+    def test_scheduler_rejects_invalid_input(self) -> None:
+        invalid_interval = self.client.post(
+            "/api/v1/scheduler/tasks",
+            headers=self.headers,
+            json={"name": "bad", "kind": "cognitive", "target": "prompt", "interval_s": 0},
+        )
+        oversized_action = self.client.post(
+            "/api/v1/scheduler/tasks",
+            headers=self.headers,
+            json={"name": "bad", "kind": "automation", "target": "x" * 129},
+        )
+        self.assertEqual(invalid_interval.status_code, 422)
+        self.assertEqual(oversized_action.status_code, 422)
+        self.assertEqual(self.runtime.scheduler.list_tasks(), [])
+
+    def test_identity_routes_fail_closed_without_control_plane(self) -> None:
+        response = self.client.get("/api/v1/identity/whoami", headers=self.headers)
+        self.assertEqual(response.status_code, 503)
+        pair = self.client.post(
+            "/api/v1/identity/pair",
+            json={
+                "session_id": "pair_test123",
+                "secret": "secret",
+                "public_key": "04" + "00" * 64,
+                "proof": "00" * 64,
+                "nonce": "nonce_1234567890abcdef",
+                "timestamp_ms": 1,
+                "display_name": "Device",
+                "platform": "android",
+            },
+        )
+        self.assertEqual(pair.status_code, 503)
+        refresh = self.client.post(
+            "/api/v1/identity/token",
+            json={
+                "refresh_token": "nxr_0123456789abcdef",
+                "proof": "00" * 64,
+                "nonce": "nonce_1234567890abcdef",
+                "timestamp_ms": 1_800_000_000_000,
+            },
+        )
+        self.assertEqual(refresh.status_code, 503)
+        self.assertEqual(self.client.get("/api/v1/identity/self").status_code, 401)
+
+
+class IdentityApiTest(ApiTestCase):
+    def test_device_token_rotation_and_self_route(self) -> None:
+        class ControlPlaneStub:
+            def close(self):
+                pass
+
+            def identity_token_rotate(self, refresh_token, **kwargs):
+                assert refresh_token == "nxr_previous_refresh_token"
+                assert kwargs["nonce"] == "nonce_1234567890abcdef"
+                return {
+                    "valid": True,
+                    "principal_id": "prn_device",
+                    "device_id": "dev_phone",
+                    "access_token": "nxa_access_token_once",
+                    "access_expires_at": 2000.0,
+                    "refresh_token": "nxr_next_refresh_token",
+                    "refresh_expires_at": 3000.0,
+                }
+
+            def identity_access_validate(self, access_token):
+                assert access_token == "nxa_access_token_once"
+                return {
+                    "principal": {"id": "prn_device", "kind": "device"},
+                    "device": {"id": "dev_phone", "status": "active"},
+                    "scopes": ["identity.self.read", "tools.read"],
+                    "expires_at": 2000.0,
+                }
+
+        self.runtime.control_plane = ControlPlaneStub()
+        rotated = self.client.post(
+            "/api/v1/identity/token",
+            json={
+                "refresh_token": "nxr_previous_refresh_token",
+                "proof": "34" * 64,
+                "nonce": "nonce_1234567890abcdef",
+                "timestamp_ms": 1_800_000_000_000,
+            },
+        )
+        self.assertEqual(rotated.status_code, 200)
+        self.assertEqual(rotated.headers["cache-control"], "no-store")
+        self.assertEqual(rotated.json()["access_token"], "nxa_access_token_once")
+        self.assertEqual(rotated.json()["refresh_token"], "nxr_next_refresh_token")
+
+        own_identity = self.client.get(
+            "/api/v1/identity/self",
+            headers={"Authorization": "Bearer nxa_access_token_once"},
+        )
+        self.assertEqual(own_identity.status_code, 200)
+        self.assertEqual(own_identity.headers["cache-control"], "no-store")
+        self.assertEqual(own_identity.json()["principal"]["id"], "prn_device")
+        self.assertEqual(
+            own_identity.json()["scopes"], ["identity.self.read", "tools.read"]
+        )
+
+    def test_pairing_routes_return_no_store_credentials_and_audit_without_secrets(self) -> None:
+        class ControlPlaneStub:
+            def close(self):
+                pass
+
+            def identity_owner_status(self, token):
+                assert token == self_token
+                return {
+                    "initialized": True,
+                    "principal": {"id": "prn_owner", "kind": "user", "role_id": "owner"},
+                }
+
+            def identity_pair_start(self, actor_id, role_id, **kwargs):
+                assert actor_id == "prn_owner"
+                assert role_id == "family"
+                assert kwargs["ttl_s"] == 300
+                return {
+                    "session": {"id": "pair_12345678", "role_id": role_id, "expires_at": 2000.0},
+                    "secret": "nxp_test_secret",
+                    "code": "12345678",
+                }
+
+            def identity_pair_complete(self, session_id, **kwargs):
+                assert session_id == "pair_12345678"
+                assert kwargs["secret"] == "nxp_test_secret"
+                return {
+                    "paired": {
+                        "principal": {"id": "prn_device", "kind": "device"},
+                        "device": {"id": "dev_phone", "status": "active"},
+                        "refresh_expires_at": 3000.0,
+                    },
+                    "refresh_token": "refresh_once",
+                }
+
+        self_token = self.token
+        self.runtime.control_plane = ControlPlaneStub()
+        started = self.client.post(
+            "/api/v1/identity/pairing",
+            headers=self.headers,
+            json={"role_id": "family", "ttl_s": 300},
+        )
+        self.assertEqual(started.status_code, 201)
+        self.assertEqual(started.headers["cache-control"], "no-store")
+        self.assertEqual(started.json()["code"], "12345678")
+        self.assertEqual(
+            started.json()["qr_uri"],
+            "nexus://pair?session=pair_12345678&secret=nxp_test_secret",
+        )
+
+        completed = self.client.post(
+            "/api/v1/identity/pair",
+            json={
+                "session_id": "pair_12345678",
+                "secret": started.json()["secret"],
+                "public_key": "04" + "12" * 64,
+                "proof": "34" * 64,
+                "nonce": "nonce_1234567890abcdef",
+                "timestamp_ms": 1_800_000_000_000,
+                "display_name": "Moto G34",
+                "platform": "android",
+            },
+        )
+        self.assertEqual(completed.status_code, 200)
+        self.assertEqual(completed.headers["cache-control"], "no-store")
+        self.assertEqual(completed.json()["refresh_token"], "refresh_once")
+        self.assertEqual(completed.json()["device"]["id"], "dev_phone")
+        audit = self.runtime.store.query(kind="identity.device.paired")[-1]
+        self.assertNotIn("refresh_once", json.dumps(audit.payload))
+        self.assertNotIn("nxp_test_secret", json.dumps(audit.payload))
+
+        both_credentials = self.client.post(
+            "/api/v1/identity/pair",
+            json={
+                "session_id": "pair_12345678",
+                "secret": "secret",
+                "code": "12345678",
+                "public_key": "04" + "12" * 64,
+                "proof": "34" * 64,
+                "nonce": "nonce_1234567890abcdef",
+                "timestamp_ms": 1_800_000_000_000,
+                "display_name": "Moto G34",
+                "platform": "android",
+            },
+        )
+        self.assertEqual(both_credentials.status_code, 422)
+
+        self.runtime.control_plane.identity_pair_complete = (
+            lambda session_id, **kwargs: {
+                "valid": False,
+                "reason": "pairing_expired",
+            }
+        )
+        expired = self.client.post(
+            "/api/v1/identity/pair",
+            json={
+                "session_id": "pair_12345678",
+                "secret": started.json()["secret"],
+                "public_key": "04" + "12" * 64,
+                "proof": "34" * 64,
+                "nonce": "nonce_1234567890abcdef",
+                "timestamp_ms": 1_800_000_000_000,
+                "display_name": "Moto G34",
+                "platform": "android",
+            },
+        )
+        self.assertEqual(expired.status_code, 410)
+
+    def test_owner_scoped_identity_management_routes(self) -> None:
+        class ControlPlaneStub:
+            def close(self):
+                pass
+
+            def identity_owner_status(self, token):
+                assert token == self_token
+                return {
+                    "initialized": True,
+                    "principal": {"id": "prn_owner", "kind": "user", "role_id": "owner"},
+                }
+
+            def identity_effective_scopes(self, principal_id):
+                assert principal_id == "prn_owner"
+                return ["identity.self.read", "identity.principals.read"]
+
+            def identity_list(self, actor_id, *, kind=None, status=None):
+                assert actor_id == "prn_owner"
+                return [{"id": "prn_family", "kind": "user"}]
+
+            def identity_create_principal(self, actor_id, **fields):
+                assert actor_id == "prn_owner"
+                return {"id": "prn_new", **fields}
+
+            def identity_revoke_principal(self, actor_id, principal_id, reason):
+                assert actor_id == "prn_owner"
+                return {"principal_ids": [principal_id], "principals": 1}
+
+            def identity_device_list(self, actor_id):
+                assert actor_id == "prn_owner"
+                return [{"id": "dev_phone", "status": "active"}]
+
+            def identity_device_revoke(self, actor_id, device_id, reason):
+                assert actor_id == "prn_owner"
+                return {"principal_ids": [device_id], "devices": 1}
+
+        self_token = self.token
+        self.runtime.control_plane = ControlPlaneStub()
+
+        whoami = self.client.get("/api/v1/identity/whoami", headers=self.headers)
+        principals = self.client.get("/api/v1/identity/principals", headers=self.headers)
+        devices = self.client.get("/api/v1/identity/devices", headers=self.headers)
+        created = self.client.post(
+            "/api/v1/identity/principals",
+            headers=self.headers,
+            json={"kind": "user", "display_name": "Família", "role_id": "family", "max_autonomy": 1},
+        )
+        revoked = self.client.post(
+            "/api/v1/identity/principals/prn_family/revoke",
+            headers=self.headers,
+            json={"reason": "removido pelo owner"},
+        )
+        device_revoked = self.client.request(
+            "DELETE",
+            "/api/v1/identity/devices/dev_phone",
+            headers=self.headers,
+            json={"reason": "aparelho perdido"},
+        )
+
+        self.assertEqual(whoami.status_code, 200)
+        self.assertEqual(whoami.json()["principal"]["id"], "prn_owner")
+        self.assertEqual(principals.json()["count"], 1)
+        self.assertEqual(devices.json()["items"][0]["id"], "dev_phone")
+        self.assertEqual(created.status_code, 201)
+        self.assertEqual(revoked.status_code, 200)
+        self.assertEqual(device_revoked.status_code, 200)
 
 
 class EventsApiTest(ApiTestCase):

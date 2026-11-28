@@ -14,8 +14,9 @@ Princípios:
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any
 
 
 @dataclass
@@ -37,7 +38,7 @@ class SimulationClock:
     metadata: dict[str, Any] = field(default_factory=dict)
 
     # Callbacks opcionais (disparados a cada passo)
-    on_step: Callable[["SimulationClock"], None] | None = None
+    on_step: Callable[[SimulationClock], None] | None = None
 
     def start(self) -> None:
         """Inicia o clock."""

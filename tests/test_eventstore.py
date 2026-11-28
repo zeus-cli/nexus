@@ -4,11 +4,11 @@ import json
 import sqlite3
 import tempfile
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from nexus_core.events import Event, Severity
 from nexus_core.eventbus import EventBus
+from nexus_core.events import Event, Severity
 from nexus_core.memory.eventstore import CorruptEventError, EventStore, EventStoreError
 from nexus_core.memory.store import Database
 from nexus_core.recorder import EventRecorder
@@ -106,7 +106,7 @@ class AppendQueryTest(StoreTestCase):
             kind="system.heartbeat",
             source="app",
             payload={"uptime_s": 1},
-            created_at=datetime.now(timezone.utc) - timedelta(hours=48),
+            created_at=datetime.now(UTC) - timedelta(hours=48),
         )
         self.assertTrue(self.store.append(event)[1])
         self.assertTrue(
@@ -153,7 +153,7 @@ class AppendQueryTest(StoreTestCase):
         self.assertEqual(loaded.to_dict()["dedup_key"], event.dedup_key())
 
     def test_filters_and_ordering(self) -> None:
-        base = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
+        base = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
         for index in range(5):
             self.store.append(
                 Event(
@@ -247,7 +247,7 @@ class RecorderDedupTest(unittest.IsolatedAsyncioTestCase):
 class MaintenanceTest(StoreTestCase):
     def test_retention_removes_old_events_only(self) -> None:
         store = EventStore(self.database, retention_days=90)
-        now = datetime(2026, 6, 1, tzinfo=timezone.utc)
+        now = datetime(2026, 6, 1, tzinfo=UTC)
         store.append(
             Event(kind="a.old", source="s", payload={"n": 1},
                   created_at=now - timedelta(days=120))
@@ -263,7 +263,7 @@ class MaintenanceTest(StoreTestCase):
         database, store = build_store(self.root / "no-retention", retention_days=0)
         self.addCleanup(database.close)
         store.append(Event(kind="a.old", source="s", payload={},
-                           created_at=datetime.now(timezone.utc) - timedelta(days=500)))
+                           created_at=datetime.now(UTC) - timedelta(days=500)))
         self.assertEqual(store.apply_retention(), 0)
         self.assertEqual(store.count(), 1)
 
@@ -273,7 +273,7 @@ class MaintenanceTest(StoreTestCase):
                 kind="a.old",
                 source="s",
                 payload={"n": 1},
-                created_at=datetime.now(timezone.utc) - timedelta(days=500),
+                created_at=datetime.now(UTC) - timedelta(days=500),
             )
         )
         self.assertEqual(self.store.apply_retention(), 0)
@@ -301,7 +301,7 @@ class MaintenanceTest(StoreTestCase):
             "INSERT INTO events (event_id, kind, source, severity, payload, dedup_key,"
             " correlation_id, created_at, recorded_at) VALUES (?,?,?,?,?,?,?,?,?)",
             ("broken", "a.b", "s", "info", "{não-json", None, None,
-             datetime.now(timezone.utc).isoformat(), datetime.now(timezone.utc).isoformat()),
+             datetime.now(UTC).isoformat(), datetime.now(UTC).isoformat()),
         )
         report = self.store.verify()
         self.assertFalse(report["ok"])
@@ -353,7 +353,7 @@ class EventModelTest(unittest.TestCase):
     def test_serialization_is_canonical_and_tz_aware(self) -> None:
         event = Event(kind="a.b", source="s", payload={"b": 1, "a": 2})
         self.assertEqual(event.canonical_payload(), '{"a":2,"b":1}')
-        self.assertEqual(event.created_at.tzinfo, timezone.utc)
+        self.assertEqual(event.created_at.tzinfo, UTC)
         self.assertEqual(len(event.dedup_key() or ""), 64)
 
 

@@ -5,21 +5,25 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 
+from .automation import (
+    ApprovalRequest,
+    ApprovalRequired,
+    AutomationEngine,
+)
+from .context_engine import ContextEngine
 from .events import Event, Severity
+from .intent_engine import Intent, IntentEngine, IntentType
+from .knowledge_engine import KnowledgeEngine, KnowledgeKind, KnowledgeSource
 from .llm_router.gateway import CompletionResult, LLMGateway
 from .llm_router.json_utils import extract_json_object
 from .memory.records import MemoryRecord, MemoryStore
 from .recorder import EventRecorder
-from .automation import AutomationEngine, ActionResult, ApprovalRequired, ApprovalRequest
-from .reflection import ReflectionEngine, ReflectionDecision, ReflectionResult
+from .reflection import ReflectionDecision, ReflectionEngine
 from .task_store import TaskStore
-from .intent_engine import IntentEngine, Intent, IntentType
-from .context_engine import ContextEngine, ContextualRepresentation
-from .knowledge_engine import KnowledgeEngine, KnowledgeKind, KnowledgeSource
 
 MEMORY_CONTEXT_LIMIT = 4
 MEMORY_CONTEXT_CHARS = 1200
@@ -191,7 +195,7 @@ class CognitiveCore:
         initial_state: dict | None = None
     ) -> TaskResult:
         correlation = correlation_id or task_id
-        started = datetime.now(timezone.utc)
+        started = datetime.now(UTC)
         attempt = 0
         
         await self._recorder.record(
@@ -366,7 +370,9 @@ class CognitiveCore:
                             policy_version="1.0",
                             justification=critique.justification,
                         )
-                        rid = self._automation.create_approval_request(req)
+                        rid = await asyncio.to_thread(
+                            self._automation.create_approval_request, req
+                        )
                         raise ApprovalRequired(rid, f"Reflexão exige aprovação: {critique.justification}", task_id)
                     else: # PARTIAL_SUCCESS
                         break
@@ -376,7 +382,7 @@ class CognitiveCore:
                     prompt, plan, final_results, effective_system, provider_name, model_name
                 )
                 
-                completed = datetime.now(timezone.utc)
+                completed = datetime.now(UTC)
                 result = TaskResult(
                     task_id=task_id,
                     correlation_id=correlation,
@@ -541,7 +547,7 @@ class CognitiveCore:
                 payload={
                     "task_id": task_id,
                     "task": task,
-                    "duration_ms": int((datetime.now(timezone.utc) - started).total_seconds() * 1000),
+                    "duration_ms": int((datetime.now(UTC) - started).total_seconds() * 1000),
                     **details,
                 },
                 dedup=False,

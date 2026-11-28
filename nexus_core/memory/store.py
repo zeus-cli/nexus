@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import sqlite3
 import threading
-from datetime import datetime, timezone
+from collections.abc import Sequence
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any
 
 from ..event_fabric_schema import EVENT_FABRIC_STATEMENTS
 from ..knowledge_schema import KNOWLEDGE_GRAPH_STATEMENTS
@@ -108,7 +109,7 @@ class Database:
                 self._conn.close()
                 self._conn = None
 
-    def __enter__(self) -> "Database":
+    def __enter__(self) -> Database:
         self.connect()
         return self
 
@@ -151,7 +152,7 @@ class Database:
                         conn.execute(statement)
                     conn.execute(
                         "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
-                        (version, name, datetime.now(timezone.utc).isoformat()),
+                        (version, name, datetime.now(UTC).isoformat()),
                     )
                 except Exception as exc:
                     conn.execute("ROLLBACK")

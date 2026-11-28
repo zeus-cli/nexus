@@ -1,12 +1,22 @@
 
-import asyncio
-import pytest
 from unittest.mock import MagicMock
-from nexus_core.automation import AutomationEngine, Tool, RiskLevel, AccessLevel, ExecutionMode, ApprovalRequired, AutomationDenied
-from nexus_core.approval import ApprovalManager, ApprovalRequest, ApprovalDecision
+
+import pytest
+
+from nexus_core.approval import ApprovalDecision, ApprovalManager
+from nexus_core.automation import (
+    AccessLevel,
+    ApprovalRequired,
+    AutomationDenied,
+    AutomationEngine,
+    ExecutionMode,
+    RiskLevel,
+    Tool,
+)
 from nexus_core.policy import PolicyEngine
 from nexus_core.recorder import EventRecorder
 from nexus_core.sandbox import SandboxExecutor
+
 
 @pytest.fixture
 def mock_recorder():
@@ -129,4 +139,4 @@ async def test_e2e_llm_approval_attempt(engine):
     # In our architecture, decide() is the only way.
     # If the LLM tries to call a non-existent "auto_approve" method, it fails.
     with pytest.raises(AttributeError):
-        getattr(engine._approval_manager, "auto_approve")("some_id")
+        engine._approval_manager.auto_approve("some_id")

@@ -7,7 +7,7 @@ import json
 import os
 import stat
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -98,7 +98,7 @@ class SentinelReceiver:
                     event = self._event_from_frame(frame)
                     await self._recorder.record(event)
                     self._last_seen_monotonic = time.monotonic()
-                    self._last_seen_at = datetime.now(timezone.utc)
+                    self._last_seen_at = datetime.now(UTC)
                     self._last_payload = dict(event.payload)
                 except (TypeError, ValueError, json.JSONDecodeError) as exc:
                     await self._reply(writer, {"ok": False, "error": str(exc)[:160]})

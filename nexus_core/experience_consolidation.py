@@ -17,9 +17,11 @@ from __future__ import annotations
 
 import time
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import Enum, auto
-from typing import Any, Mapping
+from typing import Any
+
 
 class ExperienceType(Enum):
     TASK_SUCCESS = auto()      # Tarefa executada com sucesso
@@ -339,9 +341,9 @@ class ExperienceConsolidationEngine:
 
 
 __all__ = [
+    "ConsolidationProposal",
     "ExperienceConsolidationEngine",
     "ExperienceRecord",
-    "ConsolidationProposal",
-    "ExperienceType",
     "ExperienceStatus",
+    "ExperienceType",
 ]

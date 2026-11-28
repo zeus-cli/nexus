@@ -10,9 +10,10 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
+from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime, timezone
-from typing import Any, Iterable
+from datetime import UTC, datetime
+from typing import Any
 
 from ..eventbus import EventBus, Subscription, pattern_matches
 from ..events import Event
@@ -25,7 +26,7 @@ QUEUE_SIZE = 256
 class HubClient:
     id: str
     patterns: tuple[str, ...]
-    queue: "asyncio.Queue[dict[str, Any]]"
+    queue: asyncio.Queue[dict[str, Any]]
     connected_at: datetime
     delivered: int = 0
     dropped: int = 0
@@ -110,7 +111,7 @@ class RealtimeHub:
             id=uuid.uuid4().hex,
             patterns=tuple(patterns),
             queue=asyncio.Queue(maxsize=self._queue_size),
-            connected_at=datetime.now(timezone.utc),
+            connected_at=datetime.now(UTC),
         )
         self._clients[client.id] = client
         self._stats.accepted += 1

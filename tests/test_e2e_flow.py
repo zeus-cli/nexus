@@ -1,18 +1,18 @@
 
-import asyncio
-import pytest
 import tempfile
 from pathlib import Path
 from unittest.mock import AsyncMock
 
-from nexus_core.app import bootstrap, NexusRuntime
-from nexus_core.automation_types import RiskLevel, AccessLevel, ExecutionMode, Tool
+import pytest
+
+from nexus_core.app import bootstrap
+from nexus_core.approval_api import APIUser, ApprovalAPI
 from nexus_core.automation import ApprovalRequired
-from nexus_core.approval import ApprovalManager, ApprovalRequest, ApprovalDecision
-from nexus_core.approval_api import ApprovalAPI, APIUser
+from nexus_core.automation_types import AccessLevel, RiskLevel, Tool
 from nexus_core.cognitive import PlanStep
 from nexus_core.llm_router.gateway import CompletionResult
 from nexus_core.reflection import ReflectionDecision, ReflectionResult
+
 
 @pytest.mark.asyncio
 async def test_full_hitl_cognitive_flow():

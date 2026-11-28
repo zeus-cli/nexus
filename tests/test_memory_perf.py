@@ -1,12 +1,14 @@
 
 import asyncio
-import time
 import os
-import psutil
+import time
+
 import numpy as np
-from datetime import datetime, timezone
-from nexus_core.memory.store import Database
+import psutil
+
 from nexus_core.memory.records import MemoryStore
+from nexus_core.memory.store import Database
+
 
 async def run_performance_test():
     # Setup

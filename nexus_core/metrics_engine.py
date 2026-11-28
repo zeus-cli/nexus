@@ -12,8 +12,9 @@ Princípios:
 from __future__ import annotations
 
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any, Mapping
+from typing import Any
 
 
 @dataclass
@@ -130,6 +131,6 @@ class MetricsEngine:
 
 
 __all__ = [
-    "MetricsEngine",
     "MetricSample",
+    "MetricsEngine",
 ]

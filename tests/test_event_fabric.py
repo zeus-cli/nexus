@@ -4,20 +4,14 @@ from __future__ import annotations
 
 import json
 import sqlite3
-import tempfile
-from datetime import datetime, timezone
-from pathlib import Path
-
-import pytest
+from datetime import UTC, datetime
 
 from nexus_core.event_fabric import (
     DeadLetterProcessor,
-    OutboxEntry,
     OutboxStatus,
     TransactionalOutbox,
 )
 from nexus_core.events import Event, Severity
-
 
 # --------------------------------------------------------------------------- #
 # Transactional Outbox
@@ -94,7 +88,7 @@ def test_outbox_max_attempts_moves_to_dead_letter(tmp_path):
 def test_outbox_persists_epoch_and_preserves_event_metadata(tmp_path):
     """O outbox deve usar tempo de parede e reconstruir o evento fielmente."""
     outbox = TransactionalOutbox(tmp_path / "outbox.db")
-    created_at = datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
+    created_at = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
     ev = Event(
         kind="test.event",
         source="test",
@@ -162,7 +156,7 @@ def test_outbox_manual_dead_letter_preserves_metadata(tmp_path):
 def test_outbox_migrates_legacy_schema_for_metadata(tmp_path):
     """Bancos criados sem a coluna metadata devem ser migrados na abertura."""
     db_path = tmp_path / "legacy.db"
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     with sqlite3.connect(db_path) as conn:
         conn.execute(
             """
@@ -329,7 +323,7 @@ def test_dead_letter_list_and_requeue(tmp_path):
 def test_dead_letter_preserves_metadata_across_requeue(tmp_path):
     """Dead-letter e reenfileiramento não devem perder severidade/correlação."""
     outbox = TransactionalOutbox(tmp_path / "outbox.db")
-    created_at = datetime(2026, 2, 3, 4, 5, 6, tzinfo=timezone.utc)
+    created_at = datetime(2026, 2, 3, 4, 5, 6, tzinfo=UTC)
     ev = Event(
         kind="test.event",
         source="test",

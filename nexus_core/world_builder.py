@@ -14,14 +14,13 @@ Princípios:
 
 from __future__ import annotations
 
-from typing import Any, Mapping
+from collections.abc import Mapping
+from typing import Any
 
 from .simulation_types import (
     SimulationEntity,
-    SimulationEvent,
-    SimulationParameters,
     SimulationParadigm,
-    SimulationResult,
+    SimulationParameters,
     WorldDefinition,
     WorldStatus,
 )
@@ -43,20 +42,20 @@ class WorldBuilder:
         self._agents: list[str] = []
         self._metadata: dict[str, Any] = {}
 
-    def name(self, value: str) -> "WorldBuilder":
+    def name(self, value: str) -> WorldBuilder:
         self._name = value
         return self
 
-    def paradigm(self, value: SimulationParadigm) -> "WorldBuilder":
+    def paradigm(self, value: SimulationParadigm) -> WorldBuilder:
         self._paradigm = value
         self._parameters = SimulationParameters(paradigm=value)
         return self
 
-    def parameters(self, value: SimulationParameters) -> "WorldBuilder":
+    def parameters(self, value: SimulationParameters) -> WorldBuilder:
         self._parameters = value
         return self
 
-    def random_seed(self, value: int | None) -> "WorldBuilder":
+    def random_seed(self, value: int | None) -> WorldBuilder:
         self._parameters = SimulationParameters(
             paradigm=self._parameters.paradigm,
             random_seed=value,
@@ -69,7 +68,7 @@ class WorldBuilder:
         )
         return self
 
-    def max_steps(self, value: int) -> "WorldBuilder":
+    def max_steps(self, value: int) -> WorldBuilder:
         self._parameters = SimulationParameters(
             paradigm=self._parameters.paradigm,
             random_seed=self._parameters.random_seed,
@@ -82,7 +81,7 @@ class WorldBuilder:
         )
         return self
 
-    def initial_state(self, state: Mapping[str, Any]) -> "WorldBuilder":
+    def initial_state(self, state: Mapping[str, Any]) -> WorldBuilder:
         self._initial_state = dict(state)
         return self
 
@@ -95,7 +94,7 @@ class WorldBuilder:
         state: Mapping[str, Any] | None = None,
         properties: Mapping[str, Any] | None = None,
         parent_id: str | None = None,
-    ) -> "WorldBuilder":
+    ) -> WorldBuilder:
         from .simulation_types import EntityType
 
         et = entity_type if isinstance(entity_type, EntityType) else EntityType[entity_type]
@@ -111,15 +110,15 @@ class WorldBuilder:
         )
         return self
 
-    def add_rule(self, rule_id: str) -> "WorldBuilder":
+    def add_rule(self, rule_id: str) -> WorldBuilder:
         self._rules.append(rule_id)
         return self
 
-    def add_agent(self, agent_id: str) -> "WorldBuilder":
+    def add_agent(self, agent_id: str) -> WorldBuilder:
         self._agents.append(agent_id)
         return self
 
-    def metadata(self, key: str, value: Any) -> "WorldBuilder":
+    def metadata(self, key: str, value: Any) -> WorldBuilder:
         self._metadata[key] = value
         return self
 

@@ -22,7 +22,7 @@ import secrets
 import threading
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any, Self, TypeVar
 
 from .approval import ApprovalDecision, ApprovalRequest, ExecutionStatus
 from .event_bridge import BridgeError, RustEventBridge
@@ -65,7 +65,7 @@ def _execution_body(value: Any, *, operation: str) -> dict[str, Any]:
 
 def approval_request_to_wire(request: ApprovalRequest) -> dict[str, Any]:
     """Projeção canônica usada pelo contrato ``approval_request`` v1."""
-    return {
+    wire = {
         "tool_id": request.tool_id,
         "params": dict(request.params),
         "task_id": request.task_id,
@@ -78,6 +78,13 @@ def approval_request_to_wire(request: ApprovalRequest) -> dict[str, Any]:
         "policy_version": request.policy_version,
         "justification": request.justification,
     }
+    if request.principal_id is not None:
+        wire["principal_id"] = request.principal_id
+    if request.device_id is not None:
+        wire["device_id"] = request.device_id
+    if request.required_scope is not None:
+        wire["required_scope"] = request.required_scope
+    return wire
 
 
 def _local_token_hash(token: str) -> str:
@@ -140,7 +147,7 @@ class ControlPlaneClient:
             if bridge is not None:
                 bridge.close()
 
-    def __enter__(self) -> ControlPlaneClient:
+    def __enter__(self) -> Self:
         return self.connect()
 
     def __exit__(self, *exc_info: object) -> None:
@@ -534,7 +541,7 @@ class ControlPlaneClient:
         O wire transporta somente SHA-256 do segredo e do código; o segredo
         bruto nunca cruza o IPC nem é persistido.
         """
-        secret = secrets.token_urlsafe(32)
+        secret = f"nxp_{secrets.token_urlsafe(32)}"
         code = f"{secrets.randbelow(100_000_000):08d}"
         session = self._call(
             "identity_pair_start",
@@ -549,6 +556,98 @@ class ControlPlaneClient:
             ),
         )
         return {"session": session, "secret": secret, "code": code}
+
+    def identity_pair_complete(
+        self,
+        session_id: str,
+        *,
+        secret: str | None = None,
+        code: str | None = None,
+        public_key: str,
+        proof: str,
+        nonce: str,
+        timestamp_ms: int,
+        display_name: str,
+        platform: str,
+        model: str | None = None,
+        app_version: str | None = None,
+        timeout: float | None = None,
+    ) -> dict[str, Any]:
+        """Consome pairing com PoP; só o hash do refresh cruza o IPC."""
+        refresh_token = f"nxr_{secrets.token_urlsafe(32)}"
+        paired = self._call(
+            "identity_pair_complete",
+            lambda bridge: bridge.identity_pair_complete(
+                session_id,
+                secret=secret,
+                code=code,
+                public_key=public_key,
+                proof=proof,
+                nonce=nonce,
+                timestamp_ms=timestamp_ms,
+                display_name=display_name,
+                platform=platform,
+                refresh_hash=hashlib.sha256(refresh_token.encode("utf-8")).hexdigest(),
+                model=model,
+                app_version=app_version,
+                timeout=self._timeout if timeout is None else timeout,
+            ),
+        )
+        if not paired["valid"]:
+            return {"valid": False, "reason": paired["reason"]}
+        return {"paired": paired["paired"], "refresh_token": refresh_token}
+
+    def identity_token_rotate(
+        self,
+        refresh_token: str,
+        *,
+        proof: str,
+        nonce: str,
+        timestamp_ms: int,
+        timeout: float | None = None,
+    ) -> dict[str, Any]:
+        """Rotaciona refresh e emite access opacos; segredos ficam no runtime."""
+        next_refresh = f"nxr_{secrets.token_urlsafe(32)}"
+        access_token = f"nxa_{secrets.token_urlsafe(32)}"
+        response = self._call(
+            "identity_token_rotate",
+            lambda bridge: bridge.identity_token_rotate(
+                refresh_token,
+                new_refresh_hash=hashlib.sha256(next_refresh.encode("utf-8")).hexdigest(),
+                access_hash=hashlib.sha256(access_token.encode("utf-8")).hexdigest(),
+                proof=proof,
+                nonce=nonce,
+                timestamp_ms=timestamp_ms,
+                timeout=self._timeout if timeout is None else timeout,
+            ),
+        )
+        if not response["valid"]:
+            return {"valid": False, "reason": response["reason"]}
+        tokens = response["tokens"]
+        return {
+            "valid": True,
+            "principal_id": tokens["principal_id"],
+            "device_id": tokens["device_id"],
+            "access_token": access_token,
+            "access_expires_at": tokens["access_expires_at"],
+            "refresh_token": next_refresh,
+            "refresh_expires_at": tokens["refresh_expires_at"],
+        }
+
+    def identity_access_validate(
+        self,
+        access_token: str,
+        *,
+        timeout: float | None = None,
+    ) -> dict[str, Any] | None:
+        """Valida access pela autoridade Rust, sem cache de permissões."""
+        return self._call(
+            "identity_access_validate",
+            lambda bridge: bridge.identity_access_validate(
+                access_token,
+                timeout=self._timeout if timeout is None else timeout,
+            ),
+        )
 
     # -- bootstrap local (T8.4) -------------------------------------------
 
@@ -710,10 +809,10 @@ class RustApprovalManager:
 
 
 __all__ = [
+    "DEFAULT_APPROVAL_TTL_SECONDS",
     "ControlPlaneClient",
     "ControlPlaneError",
     "ControlPlaneUnavailable",
-    "DEFAULT_APPROVAL_TTL_SECONDS",
     "RustApprovalManager",
     "approval_request_to_wire",
 ]

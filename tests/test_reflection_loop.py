@@ -1,15 +1,14 @@
 
-import pytest
 import asyncio
-from unittest.mock import MagicMock, AsyncMock, patch
-from datetime import datetime, timezone
-from dataclasses import dataclass
+from unittest.mock import MagicMock
 
-from nexus_core.cognitive import CognitiveCore, PlanStep, StepResult, TaskResult
-from nexus_core.reflection import ReflectionEngine, ReflectionDecision, ReflectionResult
-from nexus_core.llm_router.gateway import CompletionResult
-from nexus_core.events import Event
+import pytest
+
 from nexus_core.automation import ApprovalRequired
+from nexus_core.cognitive import CognitiveCore
+from nexus_core.llm_router.gateway import CompletionResult
+from nexus_core.reflection import ReflectionDecision, ReflectionEngine
+
 
 # Mocks
 class MockGateway:
@@ -52,7 +51,6 @@ class MockAutomation:
         res = self.action_results.get(action_id, ActionResult(exit_code=0, stdout="Success", stderr=""))
         return res
     def create_approval_request(self, req):
-        from nexus_core.approval import ApprovalRequest
         self.approval_requests.append(req)
         return "req-" + req.task_id[:8]
 

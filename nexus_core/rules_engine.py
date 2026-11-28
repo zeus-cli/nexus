@@ -11,11 +11,10 @@ Princípios:
 
 from __future__ import annotations
 
-import re
-import uuid
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from enum import Enum, auto
-from typing import Any, Callable, Mapping
+from typing import Any
 
 
 class RuleStatus(Enum):
@@ -105,7 +104,7 @@ class RulesEngine:
         # Nomes permitidos: chaves do contexto
         safe_dict = {k: v for k, v in context.items() if isinstance(v, (int, float, bool, str))}
         try:
-            result = eval(expr, {"__builtins__": {}}, safe_dict)  # noqa: S307
+            result = eval(expr, {"__builtins__": {}}, safe_dict)
             return bool(result)
         except Exception:
             return False
@@ -132,7 +131,7 @@ class RulesEngine:
 
 
 __all__ = [
+    "RuleStatus",
     "RulesEngine",
     "SimulationRule",
-    "RuleStatus",
 ]

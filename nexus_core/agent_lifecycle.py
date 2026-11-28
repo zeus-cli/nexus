@@ -10,8 +10,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
-from .agent_manifest import AgentManifest, AgentState, ResourceLimits
-from .agent_registry import AgentRegistry, DuplicateAgentId
+from .agent_manifest import AgentManifest, AgentState
+from .agent_registry import AgentRegistry
 
 
 @dataclass(frozen=True, slots=True)
@@ -216,6 +216,6 @@ class AgentLifecycleManager:
 
 
 __all__ = [
-    "AgentLifecycleManager",
     "AgentInstance",
+    "AgentLifecycleManager",
 ]

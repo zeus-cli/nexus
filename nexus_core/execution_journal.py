@@ -18,10 +18,11 @@ import json
 import sqlite3
 import time
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum, auto
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any
 
 from .sqlite_utils import connect_db
 

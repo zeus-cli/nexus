@@ -9,26 +9,29 @@ from pathlib import Path
 
 import pytest
 
+from nexus_core.event_scheduler import EventScheduler
+from nexus_core.metrics_engine import MetricsEngine
+from nexus_core.rules_engine import RulesEngine, SimulationRule
+from nexus_core.scenario_manager import (
+    ExperimentRunner,
+    ScenarioManager,
+)
+from nexus_core.simulation_analyzer import (
+    ResultsStore,
+    SimulationAnalyzer,
+)
+from nexus_core.simulation_clock import SimulationClock
 from nexus_core.simulation_types import (
-    SimulationEntity,
+    EventType,
     SimulationEvent,
-    SimulationParameters,
     SimulationParadigm,
+    SimulationParameters,
     SimulationResult,
     WorldDefinition,
     WorldStatus,
-    EntityType,
-    EventType,
 )
-from nexus_core.simulation_clock import SimulationClock
-from nexus_core.state_manager import StateManager, WorldSnapshot
-from nexus_core.rules_engine import RulesEngine, SimulationRule, RuleStatus
-from nexus_core.event_scheduler import EventScheduler, ScheduledEvent
+from nexus_core.state_manager import StateManager
 from nexus_core.world_builder import WorldBuilder, WorldRegistry
-from nexus_core.scenario_manager import ScenarioManager, ExperimentRunner, Scenario, Experiment
-from nexus_core.metrics_engine import MetricsEngine, MetricSample
-from nexus_core.simulation_analyzer import SimulationAnalyzer, SimulationAnalysis, ResultsStore
-
 
 # --------------------------------------------------------------------------- #
 # Simulation Types

@@ -4,23 +4,22 @@ from __future__ import annotations
 
 import asyncio
 import json
-import tempfile
-from datetime import datetime, timezone
-from pathlib import Path
+from datetime import UTC, datetime
 
 import pytest
 import websockets
 
 from nexus_core.distributed_network import (
     ConnectionError as NetworkConnectionError,
+)
+from nexus_core.distributed_network import (
     DistributedNetwork,
     DistributedNetworkClient,
     DistributedNetworkServer,
     RemoteNodeInfo,
 )
-from nexus_core.distributed_node import NodeRole, NodeStatus
-from nexus_core.events import Event, Severity
-
+from nexus_core.distributed_node import NodeRole
+from nexus_core.events import Event
 
 # --------------------------------------------------------------------------- #
 # Distributed Network Server
@@ -77,7 +76,7 @@ async def test_server_receives_event():
         )
         await ws.recv()  # hello_ack
 
-        created_at = datetime(2026, 3, 4, 5, 6, 7, tzinfo=timezone.utc)
+        created_at = datetime(2026, 3, 4, 5, 6, 7, tzinfo=UTC)
         event = Event(
             kind="test.remote",
             source="remote",

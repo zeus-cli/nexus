@@ -3,10 +3,12 @@
 
 from __future__ import annotations
 
-from typing import Any, Optional
 from dataclasses import dataclass
-from .approval import ApprovalManager, ApprovalRequest, ApprovalDecision, ApprovalStatus
+from typing import Any
+
+from .approval import ApprovalDecision, ApprovalManager
 from .control_plane import ControlPlaneError
+
 
 @dataclass(frozen=True)
 class APIUser:

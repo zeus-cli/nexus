@@ -2,17 +2,16 @@
 """TUI Approval Interface for NEXUS."""
 
 import os
-import sys
-from typing import Any
+
 from rich.console import Console
-from rich.table import Table
 from rich.panel import Panel
-from rich.prompt import Prompt, Confirm
+from rich.prompt import Confirm, Prompt
+from rich.table import Table
 from rich.text import Text
 from rich.theme import Theme
 
-from .approval_api import ApprovalAPI, APIUser
 from .approval import ApprovalManager
+from .approval_api import APIUser, ApprovalAPI
 
 # NEXUS Theme: Dark, Emerald/Teal
 NEXUS_THEME = Theme({

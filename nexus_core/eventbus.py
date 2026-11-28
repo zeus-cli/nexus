@@ -14,8 +14,8 @@ import asyncio
 import inspect
 import logging
 import uuid
-from dataclasses import dataclass, field
-from typing import Any, Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable
+from dataclasses import dataclass
 
 from .events import Event
 
@@ -130,7 +130,7 @@ class EventBus:
                 else:
                     await asyncio.wait_for(result, timeout=self._handler_timeout)
             return True
-        except asyncio.TimeoutError:
+        except TimeoutError:
             self._stats.failures += 1
             self._stats.timeouts += 1
             self._logger.warning(

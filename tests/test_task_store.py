@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from nexus_core.task_store import TaskStore
+from nexus_core.task_store import TaskStore, load_or_create_task_key
 
 
 def test_empty_key_is_treated_as_unencrypted(tmp_path):
@@ -19,7 +19,18 @@ def test_saved_task_is_private_and_atomic(tmp_path):
     assert path.is_file()
     assert path.stat().st_mode & 0o777 == 0o600
     assert not (tmp_path / "tasks" / "task2.tmp").exists()
+    assert "waiting" not in path.read_text(encoding="utf-8")
     assert store.load_task("task2") == {"state": "waiting"}
+
+
+def test_runtime_key_is_created_once_with_private_permissions(tmp_path):
+    path = tmp_path / "secrets" / "task_state.key"
+    first = load_or_create_task_key(path)
+    second = load_or_create_task_key(path)
+
+    assert first == second
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert path.parent.stat().st_mode & 0o777 == 0o700
 
 
 def test_checksum_failure_quarantines_corrupted_task(tmp_path):
@@ -74,6 +85,18 @@ def test_missing_key_preserves_encrypted_task_file(tmp_path):
     assert TaskStore(path).load_task("task7") is None
     assert task_file.exists()
     assert encrypted_store.load_task("task7") == {"state": "waiting"}
+
+
+def test_legacy_plaintext_task_remains_readable_and_can_be_migrated(tmp_path):
+    path = tmp_path / "tasks"
+    legacy_store = TaskStore(path)
+    legacy_store.save_task("task8", {"state": "waiting"})
+
+    encrypted_store = TaskStore(path, encryption_key="chave-nova")
+    assert encrypted_store.load_task("task8") == {"state": "waiting"}
+    encrypted_store.save_task("task8", {"state": "waiting"})
+    assert "waiting" not in (path / "task8.json").read_text(encoding="utf-8")
+    assert encrypted_store.load_task("task8") == {"state": "waiting"}
 
 
 def test_cleanup_ignores_files_that_disappear_during_scan(tmp_path, monkeypatch):

@@ -17,12 +17,13 @@ from __future__ import annotations
 
 import time
 import uuid
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import Any, Callable, Mapping
+from typing import Any
 
 from .simulation_types import (
-    SimulationParameters,
     SimulationParadigm,
+    SimulationParameters,
     SimulationResult,
     WorldStatus,
 )
@@ -216,7 +217,6 @@ class ExperimentRunner:
                 )
                 if experiment.monte_carlo:
                     # Varia o random seed a cada repetição.
-                    import copy as _copy
 
                     params = SimulationParameters(
                         paradigm=params.paradigm,
@@ -292,8 +292,8 @@ class ExperimentRunner:
 
 
 __all__ = [
-    "ScenarioManager",
+    "Experiment",
     "ExperimentRunner",
     "Scenario",
-    "Experiment",
+    "ScenarioManager",
 ]

@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
 
-from nexus_core.scheduler import Scheduler
+from nexus_core.scheduler import Scheduler, SchedulerError
 
 
 class _Automation:
@@ -19,7 +19,7 @@ class _Automation:
 
 class _Cognitive:
     async def run(self, target: str) -> SimpleNamespace:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         return SimpleNamespace(task_id="task", started_at=now, completed_at=now)
 
 
@@ -44,6 +44,25 @@ def test_scheduler_next_run_uses_wall_clock():
     assert task is not None
     assert before <= task["next_run"] <= time.time()
     assert abs(task["next_run"] - time.time()) < 5
+
+
+@pytest.mark.parametrize("interval", [0, -1, float("nan"), float("inf"), 31_536_001, "1"])
+def test_scheduler_rejects_invalid_interval(interval):
+    with pytest.raises(SchedulerError):
+        _scheduler().schedule(
+            name="bad interval",
+            kind="automation",
+            target="noop",
+            interval_s=interval,
+        )
+
+
+def test_scheduler_rejects_empty_or_oversized_targets():
+    scheduler = _scheduler()
+    with pytest.raises(SchedulerError):
+        scheduler.schedule(name="empty", kind="cognitive", target="  ")
+    with pytest.raises(SchedulerError):
+        scheduler.schedule(name="large", kind="automation", target="x" * 129)
 
 
 @pytest.mark.asyncio

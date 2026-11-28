@@ -7,16 +7,14 @@ caso de falha. Agentes podem discordar; consenso não equivale a correção.
 
 from __future__ import annotations
 
-import asyncio
 from dataclasses import dataclass, field
-from typing import Any, Mapping
+from typing import Any
 
 from .agent_registry import AgentRegistry, AgentRole
 from .agent_runtime import (
-    AgentRuntime,
-    AgentTask,
     AgentExecutionResult,
     AgentExecutionStatus,
+    AgentRuntime,
 )
 from .task_dispatcher import TaskDispatcher
 

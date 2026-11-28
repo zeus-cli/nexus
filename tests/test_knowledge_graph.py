@@ -8,7 +8,7 @@ persistente do ``KnowledgeEngine``.
 from __future__ import annotations
 
 import sqlite3
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -26,11 +26,11 @@ from nexus_core.memory.store import Database
 
 
 def future(hours: int = 1) -> str:
-    return (datetime.now(timezone.utc) + timedelta(hours=hours)).isoformat()
+    return (datetime.now(UTC) + timedelta(hours=hours)).isoformat()
 
 
 def past(hours: int = 1) -> str:
-    return (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+    return (datetime.now(UTC) - timedelta(hours=hours)).isoformat()
 
 
 @pytest.fixture()
@@ -79,7 +79,7 @@ def test_migration_creates_graph_tables_and_is_idempotent(database: Database) ->
 def test_schema_rejects_invalid_confidence_even_without_graph(
     database: Database,
 ) -> None:
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
     with pytest.raises(sqlite3.IntegrityError):
         database.execute(
             "INSERT INTO knowledge_nodes "

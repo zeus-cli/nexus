@@ -20,29 +20,28 @@ from __future__ import annotations
 
 import asyncio
 import sqlite3
-import tempfile
 import time
 from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
 
-from nexus_core.approval import ApprovalManager, ApprovalDecision, ApprovalRequest
+from nexus_core.approval import ApprovalDecision, ApprovalManager, ApprovalRequest
 from nexus_core.automation import (
-    AutomationEngine,
-    AutomationDenied,
-    ApprovalRequired,
-    Tool,
     AccessLevel,
+    ApprovalRequired,
+    AutomationDenied,
+    AutomationEngine,
     RiskLevel,
+    Tool,
 )
+from nexus_core.events import Event
 from nexus_core.execution_gate import ExecutionGate, GateDecision
 from nexus_core.memory.eventstore import EventStore
 from nexus_core.memory.store import Database
 from nexus_core.policy import PolicyContext, PolicyDecision, PolicyEngine
 from nexus_core.recorder import EventRecorder
 from nexus_core.sandbox import SandboxExecutor
-from nexus_core.events import Event
 
 
 def _make_approval_manager(tmp_path: Path) -> ApprovalManager:
@@ -118,7 +117,7 @@ async def test_llm_cannot_bypass_approval(tmp_path):
     )
     # Não existe método auto_approve — apenas decide() via API humana.
     with pytest.raises(AttributeError):
-        getattr(engine._approval_manager, "auto_approve")("some_id")
+        engine._approval_manager.auto_approve("some_id")
 
 
 # --------------------------------------------------------------------------- #

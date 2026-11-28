@@ -12,10 +12,11 @@ import hashlib
 import json
 import re
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import Enum
-from typing import Any, Mapping
+from typing import Any
 
 import rfc8785
 
@@ -38,7 +39,7 @@ class Event:
     severity: Severity = Severity.INFO
     event_id: str = field(default_factory=lambda: uuid.uuid4().hex)
     correlation_id: str | None = None
-    created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     #: ``False`` para fatos que podem se repetir legitimamente com payload
     #: idêntico (transições de ciclo de vida) e não devem ser deduplicados.
     dedup: bool = True
@@ -61,7 +62,7 @@ class Event:
         if not isinstance(self.dedup, bool):
             raise ValueError("dedup deve ser booleano")
 
-        object.__setattr__(self, "created_at", self.created_at.astimezone(timezone.utc))
+        object.__setattr__(self, "created_at", self.created_at.astimezone(UTC))
         object.__setattr__(self, "payload", dict(self.payload))
         if not isinstance(self.severity, Severity):
             try:
@@ -128,5 +129,5 @@ def parse_timestamp(value: Any, label: str = "timestamp") -> datetime:
     else:
         raise ValueError(f"{label} inválido: {value!r}")
     if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed.astimezone(timezone.utc)
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed.astimezone(UTC)

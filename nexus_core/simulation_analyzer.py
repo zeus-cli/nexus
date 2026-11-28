@@ -330,7 +330,7 @@ class ResultsStore:
 
 
 __all__ = [
-    "SimulationAnalyzer",
-    "SimulationAnalysis",
     "ResultsStore",
+    "SimulationAnalysis",
+    "SimulationAnalyzer",
 ]

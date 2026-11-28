@@ -1,12 +1,24 @@
 
 import asyncio
-import pytest
+import threading
 from unittest.mock import MagicMock, patch
-from nexus_core.automation import AutomationEngine, Tool, RiskLevel, AccessLevel, ExecutionMode, ApprovalRequired, AutomationDenied
-from nexus_core.approval import ApprovalManager, ApprovalRequest, ApprovalDecision
+
+import pytest
+
+from nexus_core.approval import ApprovalDecision, ApprovalManager, ApprovalRequest
+from nexus_core.automation import (
+    AccessLevel,
+    ApprovalRequired,
+    AutomationDenied,
+    AutomationEngine,
+    ExecutionMode,
+    RiskLevel,
+    Tool,
+)
 from nexus_core.execution_gate import ExecutionGate, ExecutionGateError, GateDecision
-from nexus_core.policy import PolicyEngine, PolicyDecision as PolicyDec
+from nexus_core.policy import PolicyEngine
 from nexus_core.recorder import EventRecorder
+
 
 @pytest.fixture
 def mock_recorder():
@@ -128,10 +140,44 @@ async def test_high_risk_execution_resumes_after_human_approval(tmp_path):
         "result": {"ran": True},
     }
     assert approvals.get_request(approval_id)["status"] == "CONSUMED"
-
     # Replay: a execução não pode rodar duas vezes.
     with pytest.raises(ExecutionGateError):
         await gate.execute(authorized.request_id, runner=lambda params: {"ran": True})
+
+
+@pytest.mark.asyncio
+async def test_slow_approval_store_does_not_block_event_loop(tmp_path):
+    entered = threading.Event()
+    release = threading.Event()
+
+    class SlowApprovalManager(ApprovalManager):
+        def request_approval(self, req, ttl_s=3600.0):
+            entered.set()
+            if not release.wait(timeout=2):
+                raise TimeoutError("test did not release approval store")
+            return "approval-slow"
+
+    approvals = SlowApprovalManager(db_path=str(tmp_path / "slow-approvals.db"))
+    gate = ExecutionGate(approval_manager=approvals)
+    authorization = asyncio.create_task(
+        gate.authorize(
+            component_id="automation_engine",
+            tool_id="sys.dangerous",
+            params={},
+            task_id="task-slow-store",
+            risk_level=RiskLevel.HIGH,
+        )
+    )
+    try:
+        assert await asyncio.wait_for(asyncio.to_thread(entered.wait, 1), timeout=1)
+        tick = asyncio.Event()
+        asyncio.get_running_loop().call_later(0.02, tick.set)
+        await asyncio.wait_for(tick.wait(), timeout=0.5)
+    finally:
+        release.set()
+
+    result = await authorization
+    assert result.decision == GateDecision.REQUIRES_APPROVAL
 
 
 @pytest.mark.asyncio

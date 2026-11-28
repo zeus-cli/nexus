@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import tempfile
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -64,7 +64,7 @@ class MemoryStoreTest(unittest.TestCase):
         expired = self.memory.create(kind="semantic", content="release notes")
         self.database.execute(
             "UPDATE memories SET expires_at = ? WHERE memory_id = ?",
-            ((datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat(), expired.memory_id),
+            ((datetime.now(UTC) - timedelta(seconds=1)).isoformat(), expired.memory_id),
         )
         fake_vectors = MagicMock()
         fake_vectors.search.return_value = [
@@ -94,11 +94,11 @@ class MemoryStoreTest(unittest.TestCase):
         record = self.memory.create(
             kind="short_term",
             content="Temporary task context",
-            expires_at=datetime.now(timezone.utc) + timedelta(days=1),
+            expires_at=datetime.now(UTC) + timedelta(days=1),
         )
         self.assertEqual(len(self.memory .list_all()), 1)
         self.assertEqual(
-            self.memory.purge_expired(now=datetime.now(timezone.utc) + timedelta(days=2)), 1
+            self.memory.purge_expired(now=datetime.now(UTC) + timedelta(days=2)), 1
         )
         self.assertIsNone(self.memory.get(record.memory_id))
 
@@ -106,11 +106,11 @@ class MemoryStoreTest(unittest.TestCase):
         record = self.memory.create(
             kind="short_term",
             content="Expired context",
-            expires_at=datetime.now(timezone.utc) + timedelta(days=1),
+            expires_at=datetime.now(UTC) + timedelta(days=1),
         )
         self.database.execute(
             "UPDATE memories SET expires_at = ? WHERE memory_id = ?",
-            ((datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat(), record.memory_id),
+            ((datetime.now(UTC) - timedelta(seconds=1)).isoformat(), record.memory_id),
         )
         self.assertEqual(self.memory.stats(), {"total": 0})
         self.assertEqual(self.memory .list_all(), [])
@@ -126,7 +126,7 @@ class MemoryStoreTest(unittest.TestCase):
             self.memory.create(
                 kind="long_term",
                 content="text",
-                expires_at=datetime.now(timezone.utc) - timedelta(seconds=1),
+                expires_at=datetime.now(UTC) - timedelta(seconds=1),
             )
 
 

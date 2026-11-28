@@ -18,7 +18,7 @@ import re
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import Enum, auto
 from typing import TYPE_CHECKING, Any
 
@@ -77,7 +77,7 @@ class KnowledgeRecord:
         }
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "KnowledgeRecord":
+    def from_dict(cls, data: Mapping[str, Any]) -> KnowledgeRecord:
         return cls(
             record_id=str(data["record_id"]),
             kind=KnowledgeKind[str(data.get("kind", "ASSUMPTION"))],
@@ -85,8 +85,8 @@ class KnowledgeRecord:
             source=KnowledgeSource[str(data.get("source", "MODEL_INFERENCE"))],
             source_ref=data.get("source_ref"),
             confidence=float(data.get("confidence", 0.5)),
-            created_at=str(data.get("created_at", datetime.now(timezone.utc).isoformat())),
-            updated_at=str(data.get("updated_at", datetime.now(timezone.utc).isoformat())),
+            created_at=str(data.get("created_at", datetime.now(UTC).isoformat())),
+            updated_at=str(data.get("updated_at", datetime.now(UTC).isoformat())),
             expires_at=data.get("expires_at"),
             metadata=dict(data.get("metadata", {})),
             validated_by=data.get("validated_by"),
@@ -102,7 +102,7 @@ class KnowledgeRecord:
     def is_expired(self) -> bool:
         if self.expires_at is None:
             return False
-        return datetime.now(timezone.utc) > datetime.fromisoformat(self.expires_at)
+        return datetime.now(UTC) > datetime.fromisoformat(self.expires_at)
 
 
 def _record_label(content: str) -> str:
@@ -183,7 +183,7 @@ class KnowledgeEngine:
             return _record_from_node(node)
 
         record_id = uuid.uuid4().hex
-        now = datetime.now(timezone.utc).isoformat()
+        now = datetime.now(UTC).isoformat()
         record = KnowledgeRecord(
             record_id=record_id,
             kind=kind,
@@ -283,7 +283,7 @@ class KnowledgeEngine:
         if record.kind == KnowledgeKind.SIMULATION:
             # Simulações nunca viram fato automaticamente.
             return False
-        now = datetime.now(timezone.utc).isoformat()
+        now = datetime.now(UTC).isoformat()
         updated = record.__class__(
             record_id=record.record_id,
             kind=KnowledgeKind.FACT,
@@ -314,7 +314,7 @@ class KnowledgeEngine:
         if record.kind == KnowledgeKind.FACT and record.validated_by:
             # Não rebaixa fatos validados.
             return False
-        now = datetime.now(timezone.utc).isoformat()
+        now = datetime.now(UTC).isoformat()
         updated = record.__class__(
             record_id=record.record_id,
             kind=KnowledgeKind.SIMULATION,

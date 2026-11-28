@@ -15,11 +15,11 @@ Princípios:
 
 from __future__ import annotations
 
-import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import Enum, auto
-from typing import Any, Mapping
+from typing import Any
 
 
 class SimulationParadigm(Enum):
@@ -99,7 +99,7 @@ class SimulationEntity:
     state: Mapping[str, Any] = field(default_factory=dict)
     properties: Mapping[str, Any] = field(default_factory=dict)
     parent_id: str | None = None
-    created_at: float = field(default_factory=lambda: datetime.now(timezone.utc).timestamp())
+    created_at: float = field(default_factory=lambda: datetime.now(UTC).timestamp())
     metadata: dict[str, Any] = field(default_factory=dict)
 
     def as_dict(self) -> dict[str, Any]:
@@ -155,7 +155,7 @@ class WorldDefinition:
     entities: tuple[SimulationEntity, ...] = ()
     rules: tuple[str, ...] = ()  # IDs de regras aplicáveis
     agents: tuple[str, ...] = ()  # IDs de agentes participantes
-    created_at: float = field(default_factory=lambda: datetime.now(timezone.utc).timestamp())
+    created_at: float = field(default_factory=lambda: datetime.now(UTC).timestamp())
     metadata: dict[str, Any] = field(default_factory=dict)
 
     def as_dict(self) -> dict[str, Any]:
@@ -183,7 +183,7 @@ class SimulationResult:
     final_state: Mapping[str, Any] = field(default_factory=dict)
     events: tuple[SimulationEvent, ...] = ()
     metrics: Mapping[str, Any] = field(default_factory=dict)
-    started_at: float = field(default_factory=lambda: datetime.now(timezone.utc).timestamp())
+    started_at: float = field(default_factory=lambda: datetime.now(UTC).timestamp())
     completed_at: float | None = None
     duration_s: float | None = None
     label: str = "simulated"  # 'simulated' | 'estimated' | 'inferred'
@@ -223,16 +223,16 @@ class InvalidParadigm(SimulationError):
 
 
 __all__ = [
-    "SimulationParadigm",
-    "WorldStatus",
     "EntityType",
     "EventType",
-    "SimulationParameters",
-    "SimulationEntity",
-    "SimulationEvent",
-    "WorldDefinition",
-    "SimulationResult",
-    "SimulationError",
-    "WorldNotFound",
     "InvalidParadigm",
+    "SimulationEntity",
+    "SimulationError",
+    "SimulationEvent",
+    "SimulationParadigm",
+    "SimulationParameters",
+    "SimulationResult",
+    "WorldDefinition",
+    "WorldNotFound",
+    "WorldStatus",
 ]

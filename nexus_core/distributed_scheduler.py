@@ -21,9 +21,8 @@ import time
 import uuid
 from dataclasses import dataclass, field, replace
 from enum import Enum, auto
-from typing import Any, Callable, Mapping
+from typing import Any
 
-from .distributed_node import DistributedNode, NodeRole
 from .distributed_node_manager import NodeManager
 from .distributed_resources import DistributedResourceMonitor
 
@@ -411,9 +410,9 @@ class DistributedTaskScheduler:
 
 __all__ = [
     "DistributedTaskScheduler",
-    "ScheduledTask",
-    "TaskPriority",
-    "ScheduledTaskStatus",
-    "TaskSchedulerError",
     "NoAvailableNode",
+    "ScheduledTask",
+    "ScheduledTaskStatus",
+    "TaskPriority",
+    "TaskSchedulerError",
 ]

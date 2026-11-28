@@ -163,9 +163,12 @@ def authorization_request_contract(
     net_scope: str = "NONE",
     resource_limits: str = "default",
     justification: str = "",
+    principal_id: str | None = None,
+    device_id: str | None = None,
+    required_scope: str | None = None,
 ) -> dict[str, Any]:
     """Monta a solicitação de autorização no formato de wire."""
-    return {
+    contract = {
         "component_id": component_id,
         "tool_id": tool_id,
         "params": dict(params),
@@ -184,10 +187,17 @@ def authorization_request_contract(
         "resource_limits": resource_limits,
         "justification": justification,
     }
+    if principal_id is not None:
+        contract["principal_id"] = principal_id
+    if device_id is not None:
+        contract["device_id"] = device_id
+    if required_scope is not None:
+        contract["required_scope"] = required_scope
+    return contract
 
 
 def approval_request_to_contract(request: ApprovalRequest) -> dict[str, Any]:
-    return {
+    contract = {
         "tool_id": request.tool_id,
         "params": dict(request.params),
         "task_id": request.task_id,
@@ -200,6 +210,13 @@ def approval_request_to_contract(request: ApprovalRequest) -> dict[str, Any]:
         "policy_version": request.policy_version,
         "justification": request.justification,
     }
+    if request.principal_id is not None:
+        contract["principal_id"] = request.principal_id
+    if request.device_id is not None:
+        contract["device_id"] = request.device_id
+    if request.required_scope is not None:
+        contract["required_scope"] = request.required_scope
+    return contract
 
 
 def approval_record_to_contract(row: Mapping[str, Any]) -> dict[str, Any]:

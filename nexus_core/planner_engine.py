@@ -21,10 +21,11 @@ Suporte a cancelamento, retomada, retentativas e replanejamento.
 from __future__ import annotations
 
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import Enum, auto
-from typing import Any, Mapping
+from typing import Any
 
 
 class PlanStepStatus(Enum):
@@ -97,7 +98,7 @@ class PlanStep:
         }
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "PlanStep":
+    def from_dict(cls, data: Mapping[str, Any]) -> PlanStep:
         return cls(
             step_id=str(data["step_id"]),
             description=str(data.get("description", "")),
@@ -139,7 +140,7 @@ class Plan:
     success_criteria: str = ""
     failure_handling: str = "replan"
     status: PlanStatus = PlanStatus.DRAFT
-    created_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    created_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
     started_at: str | None = None
     completed_at: str | None = None
     cancellation_requested: bool = False
@@ -167,7 +168,7 @@ class Plan:
         }
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "Plan":
+    def from_dict(cls, data: Mapping[str, Any]) -> Plan:
         return cls(
             plan_id=str(data["plan_id"]),
             objective=str(data.get("objective", "")),
@@ -182,7 +183,7 @@ class Plan:
             failure_handling=str(data.get("failure_handling", "replan")),
             status=PlanStatus[str(data.get("status", "DRAFT"))],
             created_at=data.get(
-                "created_at", datetime.now(timezone.utc).isoformat()
+                "created_at", datetime.now(UTC).isoformat()
             ),
             started_at=data.get("started_at"),
             completed_at=data.get("completed_at"),
@@ -356,7 +357,7 @@ class PlannerEngine:
             failure_handling=plan.failure_handling,
             status=PlanStatus.ACTIVE,
             created_at=plan.created_at,
-            started_at=datetime.now(timezone.utc).isoformat(),
+            started_at=datetime.now(UTC).isoformat(),
             completed_at=plan.completed_at,
             cancellation_requested=plan.cancellation_requested,
             metadata=plan.metadata,
@@ -379,7 +380,7 @@ class PlannerEngine:
         step = plan.step_by_id(step_id)
         if step is None:
             return False
-        now = datetime.now(timezone.utc).isoformat()
+        now = datetime.now(UTC).isoformat()
         updated_step = step.__class__(
             step_id=step.step_id,
             description=step.description,
@@ -452,7 +453,7 @@ class PlannerEngine:
             status=PlanStatus.CANCELLED,
             created_at=plan.created_at,
             started_at=plan.started_at,
-            completed_at=datetime.now(timezone.utc).isoformat(),
+            completed_at=datetime.now(UTC).isoformat(),
             cancellation_requested=True,
             metadata=plan.metadata,
         )
@@ -493,9 +494,9 @@ class PlannerEngine:
 
 
 __all__ = [
-    "PlannerEngine",
     "Plan",
-    "PlanStep",
     "PlanStatus",
+    "PlanStep",
     "PlanStepStatus",
+    "PlannerEngine",
 ]

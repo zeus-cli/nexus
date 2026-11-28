@@ -21,7 +21,7 @@ from collections import deque
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from .knowledge_engine import KnowledgeKind, KnowledgeSource
@@ -140,7 +140,7 @@ class GraphPath:
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _text(value: Any, field_name: str, *, max_len: int) -> str:
@@ -215,7 +215,7 @@ def _expires_at(value: Any) -> str | None:
         raise ValueError("expires_at deve ser ISO-8601 válido") from exc
     if parsed.tzinfo is None:
         raise ValueError("expires_at deve incluir timezone")
-    return parsed.astimezone(timezone.utc).isoformat()
+    return parsed.astimezone(UTC).isoformat()
 
 
 def _is_expired(value: Any) -> bool:
@@ -228,7 +228,7 @@ def _is_expired(value: Any) -> bool:
         raise KnowledgeGraphError(f"expires_at persistido inválido: {exc}") from exc
     if parsed.tzinfo is None:
         raise KnowledgeGraphError("expires_at persistido sem timezone")
-    return parsed <= datetime.now(timezone.utc)
+    return parsed <= datetime.now(UTC)
 
 
 def _encode_object(value: Any, field_name: str) -> str:

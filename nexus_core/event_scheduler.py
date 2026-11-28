@@ -13,10 +13,10 @@ Princípios:
 from __future__ import annotations
 
 import heapq
-import time
 import uuid
-from dataclasses import dataclass, field
-from typing import Any, Callable, Mapping
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from typing import Any
 
 from .simulation_types import EventType, SimulationEvent
 
@@ -32,7 +32,7 @@ class ScheduledEvent:
     cancelled: bool = False
     sequence: int = 0
 
-    def __lt__(self, other: "ScheduledEvent") -> bool:
+    def __lt__(self, other: ScheduledEvent) -> bool:
         if self.timestamp != other.timestamp:
             return self.timestamp < other.timestamp
         if self.priority != other.priority:

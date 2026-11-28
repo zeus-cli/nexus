@@ -635,7 +635,7 @@ async def test_authoritative_automation_does_not_create_local_approval(
 
     recorder = MagicMock(spec=EventRecorder)
 
-    async def record(event):  # noqa: ANN001 - mock assíncrono simples
+    async def record(event):
         return None
 
     recorder.record.side_effect = record

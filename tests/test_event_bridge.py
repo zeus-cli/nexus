@@ -17,6 +17,7 @@ import asyncio
 import hashlib
 import json
 import os
+import secrets
 import shutil
 import socket
 import sqlite3
@@ -29,15 +30,18 @@ from pathlib import Path
 from typing import Self
 
 import pytest
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 
+from nexus_core.approval import ApprovalDecision, ApprovalRequest
+from nexus_core.automation_types import RiskLevel
 from nexus_core.contracts import (
     ContractValidationError,
     authorization_request_contract,
     event_to_wire,
     load_fixture,
 )
-from nexus_core.approval import ApprovalDecision, ApprovalRequest
-from nexus_core.automation_types import RiskLevel
 from nexus_core.control_plane import ControlPlaneClient, RustApprovalManager
 from nexus_core.event_bridge import (
     IPC_PROTOCOL_VERSION,
@@ -875,6 +879,57 @@ def test_real_daemon_publish_subscribe_dedup_and_health(rust_daemon):
     assert started == 1
 
 
+def test_real_daemon_durable_delivery_replay_ack_and_component_scope(rust_daemon):
+    socket_path, database_path = rust_daemon
+    history = make_event(event_id="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+    current = make_event(
+        event_id="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        payload={"text": "live", "n": 2},
+    )
+    publisher = RustEventBridge(socket_path, timeout=5).connect()
+    subscriber = RustEventBridge(socket_path, timeout=5).connect()
+    other_component = RustEventBridge(
+        socket_path, timeout=5, component_id="other-runtime"
+    ).connect()
+    try:
+        publisher.publish(history)
+        first_registration = subscriber.durable_subscribe(
+            "consumer", ["bridge.*"], replay_existing=True
+        )
+        assert first_registration["subscriber_id"] == "consumer"
+        assert first_registration["cursor"] == 0
+        other_registration = other_component.durable_subscribe(
+            "consumer", ["agent.*"]
+        )
+        assert other_registration["subscriber_id"] == "consumer"
+
+        replay = subscriber.durable_pending("consumer")
+        assert [event.event_id for event in replay["events"]] == [history.event_id]
+        assert subscriber.durable_ack("consumer", history.event_id)["acknowledged"]
+        assert subscriber.durable_ack("consumer", history.event_id)["acknowledged"]
+        assert subscriber.durable_pending("consumer")["events"] == []
+
+        publisher.publish(current)
+        pending = subscriber.durable_pending("consumer")
+        assert [event.event_id for event in pending["events"]] == [current.event_id]
+        assert other_component.durable_pending("consumer")["events"] == []
+        assert subscriber.durable_ack("consumer", current.event_id)["acknowledged"]
+    finally:
+        subscriber.close()
+        other_component.close()
+        publisher.close()
+
+    with sqlite3.connect(f"file:{database_path}?mode=ro", uri=True) as conn:
+        subscriber_ids = {
+            row[0]
+            for row in conn.execute(
+                "SELECT subscriber_id FROM event_subscribers ORDER BY subscriber_id"
+            )
+        }
+    assert "python-runtime:consumer" in subscriber_ids
+    assert "other-runtime:consumer" in subscriber_ids
+
+
 def test_real_daemon_authorize_approval_flow(rust_daemon):
     socket_path, _database_path = rust_daemon
 
@@ -1033,7 +1088,7 @@ def test_real_daemon_authoritative_execution_cycle_persists_history(rust_daemon)
             assert runner_calls == [{"target": "integration"}]
             return approval_id, outcome
 
-        approval_id, outcome = asyncio.run(exercise())
+        approval_id, _outcome = asyncio.run(exercise())
 
         record = manager.get_request(approval_id)
         assert record["status"] == "CONSUMED"
@@ -1114,6 +1169,129 @@ def test_real_daemon_owner_bootstrap_and_audit(rust_daemon):
     assert hashlib.sha256(token.encode("utf-8")).hexdigest() not in json.dumps(
         payloads
     )
+
+
+def test_real_daemon_pairing_proof_issues_device_key_and_refresh(rust_daemon):
+    owner_token = "nexus_pairing_owner_token"
+    client = ControlPlaneClient(rust_daemon.socket_path, timeout=5)
+    try:
+        owner = client.identity_init_owner(owner_token, display_name="Owner")
+        owner_id = owner["principal"]["id"]
+        invitation = client.identity_pair_start(
+            owner_id,
+            "family",
+            constraints={
+                "max_autonomy": 1,
+                "scopes": ["identity.self.read", "tools.read"],
+            },
+            ttl_s=300,
+        )
+
+        signing_key = ec.generate_private_key(ec.SECP256R1())
+        public_key = signing_key.public_key().public_bytes(
+            serialization.Encoding.X962,
+            serialization.PublicFormat.UncompressedPoint,
+        ).hex()
+        credential_hash = hashlib.sha256(
+            invitation["secret"].encode("utf-8")
+        ).hexdigest()
+        nonce = secrets.token_urlsafe(24)
+        timestamp_ms = int(time.time() * 1000)
+        message = (
+            "NEXUS-PAIR-V1\n"
+            f"{invitation['session']['id']}\n{credential_hash}\n"
+            f"{nonce}\n{timestamp_ms}\n{public_key}"
+        ).encode()
+        der_signature = signing_key.sign(message, ec.ECDSA(hashes.SHA256()))
+        r, s = decode_dss_signature(der_signature)
+        proof = (r.to_bytes(32, "big") + s.to_bytes(32, "big")).hex()
+
+        result = client.identity_pair_complete(
+            invitation["session"]["id"],
+            secret=invitation["secret"],
+            public_key=public_key,
+            proof=proof,
+            nonce=nonce,
+            timestamp_ms=timestamp_ms,
+            display_name="Moto G34",
+            platform="android",
+            model="Moto G34",
+            app_version="1.0",
+        )
+        paired = result["paired"]
+        assert paired["principal"]["kind"] == "device"
+        assert paired["principal"]["parent_id"] == owner_id
+        assert paired["device"]["status"] == "active"
+        assert paired["device_key_credential_id"].startswith("cred_")
+        assert paired["refresh_credential_id"].startswith("cred_")
+        assert len(result["refresh_token"]) >= 32
+        assert result["refresh_token"] not in json.dumps(paired)
+        assert client.identity_device_list(owner_id)[0]["id"] == paired["device"]["id"]
+
+        refresh_hash = hashlib.sha256(result["refresh_token"].encode()).hexdigest()
+        refresh_nonce = secrets.token_urlsafe(24)
+        refresh_timestamp_ms = int(time.time() * 1000)
+
+        def sign_refresh(nonce: str, timestamp_ms: int) -> str:
+            message = (
+                "NEXUS-REFRESH-V1\n"
+                f"{refresh_hash}\n{nonce}\n{timestamp_ms}\n{public_key}"
+            ).encode()
+            der = signing_key.sign(message, ec.ECDSA(hashes.SHA256()))
+            r_value, s_value = decode_dss_signature(der)
+            return (r_value.to_bytes(32, "big") + s_value.to_bytes(32, "big")).hex()
+
+        first_proof = sign_refresh(refresh_nonce, refresh_timestamp_ms)
+        rotated = client.identity_token_rotate(
+            result["refresh_token"],
+            proof=first_proof,
+            nonce=refresh_nonce,
+            timestamp_ms=refresh_timestamp_ms,
+        )
+        assert rotated["valid"] is True
+        assert rotated["access_token"].startswith("nxa_")
+        assert rotated["refresh_token"].startswith("nxr_")
+        access = client.identity_access_validate(rotated["access_token"])
+        assert access["principal"]["id"] == paired["principal"]["id"]
+        assert access["device"]["id"] == paired["device"]["id"]
+        assert access["scopes"] == ["identity.self.read", "tools.read"]
+
+        # Repetição exata da requisição não provoca revogação da sessão.
+        replay = client.identity_token_rotate(
+            result["refresh_token"],
+            proof=first_proof,
+            nonce=refresh_nonce,
+            timestamp_ms=refresh_timestamp_ms,
+        )
+        assert replay == {"valid": False, "reason": "invalid_credentials"}
+        assert client.identity_access_validate(rotated["access_token"]) is not None
+
+        # Um pedido assinado novo usando um refresh já rotacionado é reuse real.
+        reuse_nonce = secrets.token_urlsafe(24)
+        reuse_timestamp_ms = int(time.time() * 1000)
+        reuse = client.identity_token_rotate(
+            result["refresh_token"],
+            proof=sign_refresh(reuse_nonce, reuse_timestamp_ms),
+            nonce=reuse_nonce,
+            timestamp_ms=reuse_timestamp_ms,
+        )
+        assert reuse == {"valid": False, "reason": "refresh_reuse"}
+        assert client.identity_access_validate(rotated["access_token"]) is None
+    finally:
+        client.close()
+
+    with sqlite3.connect(f"file:{rust_daemon.approvals_db}?mode=ro", uri=True) as conn:
+        stored_hash = conn.execute(
+            "SELECT secret_hash FROM credentials WHERE id = ?",
+            (paired["refresh_credential_id"],),
+        ).fetchone()[0]
+        session_status = conn.execute(
+            "SELECT status FROM pairing_sessions WHERE id = ?",
+            (invitation["session"]["id"],),
+        ).fetchone()[0]
+    assert stored_hash == hashlib.sha256(result["refresh_token"].encode()).hexdigest()
+    assert session_status == "consumed"
+    assert invitation["secret"] not in stored_hash
 
 
 def test_real_daemon_identity_cli_init_status_list_revoke(rust_daemon):

@@ -4,20 +4,18 @@
 from __future__ import annotations
 
 import asyncio
-import os
 import time
-from dataclasses import dataclass, field
-from enum import Enum, auto
-from typing import Any, Awaitable, Callable, Mapping
-from pathlib import Path
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass
+from typing import Any
 
+from .approval import ApprovalManager, ApprovalRequest, ExecutionStatus
+from .automation_types import AccessLevel, ExecutionMode, RiskLevel, Tool
 from .events import Event, Severity
-from .recorder import EventRecorder
-from .sandbox import SandboxExecutor, SandboxResult
-from .approval import ApprovalManager, ApprovalRequest, ApprovalStatus, ExecutionStatus
-from .policy import PolicyEngine, PolicyContext, PolicyDecision
-from .automation_types import Tool, RiskLevel, AccessLevel, ExecutionMode
 from .execution_gate import ExecutionGate, GateDecision, GateResult
+from .policy import PolicyContext, PolicyDecision, PolicyEngine
+from .recorder import EventRecorder
+from .sandbox import SandboxExecutor
 
 # Security Constants
 MAX_OUTPUT_BYTES = 16384
@@ -170,7 +168,9 @@ class AutomationEngine:
                     policy_version=self._policy_engine.policy_version,
                     justification=reason
                 )
-                rid = self._approval_manager.request_approval(req)
+                rid = await asyncio.to_thread(
+                    self._approval_manager.request_approval, req
+                )
                 await self._recorder.record(Event(kind="automation.approval.requested", source="automation", payload={"request_id": rid, "tool_id": tool.id}))
                 raise ApprovalRequired(rid, reason, task_id)
             
@@ -187,7 +187,9 @@ class AutomationEngine:
                 policy_version=self._policy_engine.policy_version,
                 justification=reason
             )
-            if not self._approval_manager.verify_action(approval_id, req):
+            if not await asyncio.to_thread(
+                self._approval_manager.verify_action, approval_id, req
+            ):
                 raise AutomationDenied("Approval hash mismatch. Action parameters were modified.")
         
         # 3. Execution Gate: authorize execution via centralized gate.
@@ -267,11 +269,15 @@ class AutomationEngine:
                 ) from exc
             effective_approval_id = approval_id or "auto-allowed"
         elif approval_id:
-            if not self._approval_manager.claim_approval(approval_id):
+            if not await asyncio.to_thread(
+                self._approval_manager.claim_approval, approval_id
+            ):
                 raise AutomationDenied("Approval not available, expired or already consumed.")
             
             # Mark as CONSUMED and STARTING before actual subprocess launch
-            self._approval_manager.mark_starting(approval_id)
+            await asyncio.to_thread(
+                self._approval_manager.mark_starting, approval_id
+            )
             effective_approval_id = approval_id
         elif decision == PolicyDecision.ALLOW:
             effective_approval_id = "auto-allowed"
@@ -321,7 +327,11 @@ class AutomationEngine:
             )
             await self._record_terminal("automation.action.cancelled", tool, started, None)
             if effective_approval_id != "auto-allowed" and not authoritative:
-                self._approval_manager.update_execution_status(effective_approval_id, ExecutionStatus.INTERRUPTED)
+                await asyncio.to_thread(
+                    self._approval_manager.update_execution_status,
+                    effective_approval_id,
+                    ExecutionStatus.INTERRUPTED,
+                )
             raise
         except Exception as exc:
             await self._commit_gate(
@@ -329,7 +339,11 @@ class AutomationEngine:
             )
             await self._record_terminal("automation.action.failed", tool, started, type(exc).__name__)
             if effective_approval_id != "auto-allowed" and not authoritative:
-                self._approval_manager.update_execution_status(effective_approval_id, ExecutionStatus.FAILED)
+                await asyncio.to_thread(
+                    self._approval_manager.update_execution_status,
+                    effective_approval_id,
+                    ExecutionStatus.FAILED,
+                )
             if isinstance(exc, asyncio.TimeoutError):
                 raise AutomationError(
                     f"Tool {tool.id} excedeu o tempo limite de {timeout}s"
@@ -349,7 +363,8 @@ class AutomationEngine:
 
         # 5. Finalize: Update final status
         if effective_approval_id != "auto-allowed" and not authoritative:
-            self._approval_manager.update_execution_status(
+            await asyncio.to_thread(
+                self._approval_manager.update_execution_status,
                 effective_approval_id,
                 status,
                 summary=f"Exit: {code} | {stdout[:100].strip()}"
@@ -460,7 +475,7 @@ async def _run_fixed_process(
     )
     try:
         stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=timeout_s)
-    except (asyncio.TimeoutError, asyncio.CancelledError):
+    except (TimeoutError, asyncio.CancelledError):
         process.kill()
         await process.wait()
         raise

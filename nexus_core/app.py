@@ -18,48 +18,48 @@ import asyncio
 import os
 import time
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from . import __version__
+from .agent_manifest import AgentManifest, AgentRole
+from .agent_registry import AgentRegistry
+from .agent_runtime import AgentRuntime
 from .approval import ApprovalManager
 from .automation import AutomationEngine
+from .cognitive import CognitiveCore
+from .config import AUTONOMY_LEVELS, Config, load_config
 from .control_plane import (
     ControlPlaneClient,
     ControlPlaneError,
     RustApprovalManager,
 )
-from .execution_gate import ExecutionGate
-from .policy import PolicyEngine
-from .reflection import ReflectionEngine
-from .task_store import TaskStore
-from .agent_registry import AgentRegistry
-from .agent_runtime import AgentRuntime
-from .agent_manifest import AgentManifest, AgentRole
-from .world_builder import WorldRegistry
-from .scenario_manager import ScenarioManager, ExperimentRunner
-from .config import AUTONOMY_LEVELS, Config, load_config
-from .cognitive import CognitiveCore
-from .eventbus import EventBus
 from .event_fabric import EventFabric, TransactionalOutbox
+from .eventbus import EventBus
 from .events import Event
+from .execution_gate import ExecutionGate
 from .knowledge_engine import KnowledgeEngine
 from .knowledge_graph import KnowledgeGraph
-from .logging_setup import configure_logging, get_logger
 from .llm_router.gateway import LLMGateway
+from .logging_setup import configure_logging, get_logger
 from .memory.eventstore import EventStore
 from .memory.records import MemoryStore
 from .memory.store import Database
+from .policy import PolicyEngine
 from .privatefs import (
     ensure_private_directory,
     ensure_private_file,
     secure_runtime_data_directory,
 )
 from .recorder import EventRecorder
-from .sentinel import SentinelReceiver
+from .reflection import ReflectionEngine
 from .resources import ResourceManager
+from .scenario_manager import ExperimentRunner, ScenarioManager
 from .scheduler import Scheduler
+from .sentinel import SentinelReceiver
+from .task_store import TaskStore, load_or_create_task_key
+from .world_builder import WorldRegistry
 
 SERVICE_SOURCE = "nexus_core.app"
 
@@ -196,7 +196,12 @@ def bootstrap(config_path: str | Path | None = None, *, console_logs: bool = Tru
         execution_gate=execution_gate,
     )
     reflection = ReflectionEngine(llm_gateway)
-    task_store = TaskStore(str(config.paths.tasks_dir))
+    task_key = load_or_create_task_key(
+        config.paths.data_dir / "secrets" / "task_state.key"
+    )
+    task_store = TaskStore(
+        str(config.paths.tasks_dir), encryption_key=task_key
+    )
     cognitive = CognitiveCore(llm_gateway, memory, recorder, automation, reflection, task_store, knowledge_engine=knowledge)
     scheduler = Scheduler(automation, cognitive)
 
@@ -234,7 +239,7 @@ def bootstrap(config_path: str | Path | None = None, *, console_logs: bool = Tru
         automation=automation,
         approvals=approvals,
         logger=logger,
-        started_at=datetime.now(timezone.utc),
+        started_at=datetime.now(UTC),
         resources=resources,
         agent_registry=agent_registry,
         agent_runtime=agent_runtime,
@@ -315,7 +320,7 @@ def health(runtime: NexusRuntime) -> dict[str, Any]:
         "name": "NEXUS",
         "version": __version__,
         "environment": config.environment,
-        "uptime_s": round((datetime.now(timezone.utc) - runtime.started_at).total_seconds(), 3),
+        "uptime_s": round((datetime.now(UTC) - runtime.started_at).total_seconds(), 3),
         "autonomy": {
             "level": config.safety.autonomy_level,
             "name": AUTONOMY_LEVELS[config.safety.autonomy_level],
@@ -373,7 +378,7 @@ def health(runtime: NexusRuntime) -> dict[str, Any]:
         ),
         "log_file": str(config.paths.log_file),
         "checks": checks,
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": datetime.now(UTC).isoformat(),
     }
 
 

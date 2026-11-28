@@ -49,6 +49,9 @@ class ApprovalRequest:
     resource_limits: str
     policy_version: str
     justification: str
+    principal_id: str | None = None
+    device_id: str | None = None
+    required_scope: str | None = None
 
 @dataclass(frozen=True, slots=True)
 class ApprovalDecision:
@@ -80,6 +83,12 @@ def approval_request_hash(req: ApprovalRequest) -> str:
         "resource_limits": req.resource_limits,
         "policy_version": req.policy_version,
     }
+    if req.principal_id is not None:
+        payload["principal_id"] = req.principal_id
+    if req.device_id is not None:
+        payload["device_id"] = req.device_id
+    if req.required_scope is not None:
+        payload["required_scope"] = req.required_scope
     payload_json = rfc8785.dumps(payload)
     return hashlib.sha256(payload_json).hexdigest()
 
@@ -310,4 +319,4 @@ class ApprovalManager:
             conn.row_factory = sqlite3.Row
             rows = conn.execute(sql, tuple(params)).fetchall()
             return [dict(r) for r in rows]
-    
+

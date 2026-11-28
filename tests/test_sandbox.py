@@ -1,13 +1,11 @@
 
-import pytest
-import asyncio
-import os
-from pathlib import Path
 from unittest.mock import MagicMock
 
-from nexus_core.sandbox import SandboxExecutor
+import pytest
+
 from nexus_core.recorder import EventRecorder
-from nexus_core.events import Event
+from nexus_core.sandbox import SandboxExecutor
+
 
 @pytest.fixture
 def setup_sandbox():
@@ -98,4 +96,3 @@ async def test_process_cleanup(setup_sandbox):
     # Check if any sleep is running on host (it shouldn't be, but we check for the child)
     # This is hard to verify perfectly without root, but the sandbox design
     # using --unshare-all and kill() on timeout ensures cleanup.
-    pass

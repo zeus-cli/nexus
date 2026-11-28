@@ -13,10 +13,9 @@ Princípios:
 from __future__ import annotations
 
 import time
-import uuid
 from dataclasses import dataclass, field
 from enum import Enum, auto
-from typing import Any, Mapping
+from typing import Any
 
 
 class NodeRole(Enum):
@@ -138,9 +137,9 @@ class NodeNotFound(NodeError):
 
 __all__ = [
     "DistributedNode",
+    "NodeError",
+    "NodeNotFound",
     "NodeResources",
     "NodeRole",
     "NodeStatus",
-    "NodeError",
-    "NodeNotFound",
 ]

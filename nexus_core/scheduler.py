@@ -9,13 +9,14 @@ from __future__ import annotations
 
 import asyncio
 import heapq
+import math
 import time
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from typing import Any, Callable, Optional
+from datetime import UTC, datetime
+from typing import Any
 
-from .automation import AutomationEngine, ApprovalRequired
+from .automation import ApprovalRequired, AutomationEngine
 from .cognitive import CognitiveCore
 
 
@@ -39,12 +40,12 @@ class ScheduledTask:
     name: str
     kind: str  # "automation" ou "cognitive"
     target: str  # action_id para automation, prompt para cognitive
-    interval_s: Optional[float]  # None para execução única (one-shot)
+    interval_s: float | None  # None para execução única (one-shot)
     next_run: float  # timestamp Unix do próximo run
     enabled: bool = True
     metadata: dict[str, Any] = field(default_factory=dict)
 
-    def __lt__(self, other: "ScheduledTask") -> bool:
+    def __lt__(self, other: ScheduledTask) -> bool:
         return self.next_run < other.next_run
 
     def as_dict(self) -> dict[str, Any]:
@@ -55,7 +56,7 @@ class ScheduledTask:
             "target": self.target,
             "interval_s": self.interval_s,
             "next_run": self.next_run,
-            "next_run_iso": datetime.fromtimestamp(self.next_run, tz=timezone.utc).isoformat(),
+            "next_run_iso": datetime.fromtimestamp(self.next_run, tz=UTC).isoformat(),
             "enabled": self.enabled,
             "metadata": dict(self.metadata),
         }
@@ -81,7 +82,7 @@ class Scheduler:
         self._tick_s = tick_s
         self._heap: list[ScheduledTask] = []
         self._index: dict[str, ScheduledTask] = {}
-        self._task: Optional[asyncio.Task[None]] = None
+        self._task: asyncio.Task[None] | None = None
         self._running = False
         self._lock = asyncio.Lock()
         self._history: list[dict[str, Any]] = []
@@ -114,10 +115,10 @@ class Scheduler:
         name: str,
         kind: str,
         target: str,
-        interval_s: Optional[float] = None,
-        start_at: Optional[float] = None,
-        task_id: Optional[str] = None,
-        metadata: Optional[dict[str, Any]] = None,
+        interval_s: float | None = None,
+        start_at: float | None = None,
+        task_id: str | None = None,
+        metadata: dict[str, Any] | None = None,
         enabled: bool = True,
     ) -> str:
         """Agenda uma nova tarefa.
@@ -128,6 +129,39 @@ class Scheduler:
         """
         if kind not in ("automation", "cognitive"):
             raise SchedulerError(f"kind inválido: {kind!r} (use 'automation' ou 'cognitive')")
+        if not isinstance(name, str) or not name.strip() or len(name) > 128:
+            raise SchedulerError("name deve conter entre 1 e 128 caracteres")
+        if not isinstance(target, str) or not target.strip():
+            raise SchedulerError("target não pode ser vazio")
+        max_target_length = 128 if kind == "automation" else 100_000
+        if len(target) > max_target_length:
+            raise SchedulerError(
+                f"target excede o limite de {max_target_length} caracteres para {kind}"
+            )
+        if interval_s is not None:
+            if (
+                isinstance(interval_s, bool)
+                or not isinstance(interval_s, (int, float))
+                or not math.isfinite(interval_s)
+                or not 1.0 <= interval_s <= 31_536_000
+            ):
+                raise SchedulerError("interval_s deve estar entre 1 e 31536000 segundos")
+        if start_at is not None:
+            if (
+                isinstance(start_at, bool)
+                or not isinstance(start_at, (int, float))
+                or not math.isfinite(start_at)
+                or start_at < 0
+            ):
+                raise SchedulerError("start_at deve ser um timestamp Unix finito e não negativo")
+        if metadata is not None and not isinstance(metadata, dict):
+            raise SchedulerError("metadata deve ser um objeto")
+        if task_id is not None and (
+            not isinstance(task_id, str)
+            or not task_id.isalnum()
+            or len(task_id) > 128
+        ):
+            raise SchedulerError("task_id deve ser alfanumérico e ter até 128 caracteres")
 
         tid = task_id or uuid.uuid4().hex
         if tid in self._index:
@@ -214,7 +248,7 @@ class Scheduler:
             "task_id": task.task_id,
             "name": task.name,
             "kind": task.kind,
-            "started_at": datetime.now(tz=timezone.utc).isoformat(),
+            "started_at": datetime.now(tz=UTC).isoformat(),
         }
         try:
             if task.kind == "automation":
@@ -239,7 +273,7 @@ class Scheduler:
             entry["status"] = "error"
             entry["error"] = str(exc)[:512]
         finally:
-            entry["finished_at"] = datetime.now(tz=timezone.utc).isoformat()
+            entry["finished_at"] = datetime.now(tz=UTC).isoformat()
             entry["duration_s"] = round(time.monotonic() - started, 3)
             self._record_history(entry)
 
@@ -309,8 +343,8 @@ class Scheduler:
 
 
 __all__ = [
-    "Scheduler",
     "ScheduledTask",
+    "Scheduler",
     "SchedulerError",
     "TaskAlreadyExists",
     "TaskNotFound",

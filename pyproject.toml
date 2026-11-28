@@ -20,6 +20,7 @@ dependencies = [
   "numpy>=2.0,<3",
   "sentence-transformers>=3,<7",
   "psutil>=5.9,<8",
+  "cryptography>=42",
 ]
 
 [project.scripts]

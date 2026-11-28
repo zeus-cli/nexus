@@ -16,6 +16,7 @@ autoridade de segurança do Python.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import socket
@@ -70,6 +71,16 @@ def _identity_sha256(field: str, value: object) -> str:
     ):
         raise ValueError(f"{field} deve ser SHA-256 em hex (64 caracteres)")
     return value.lower()
+
+
+def _durable_subscriber_text(value: object) -> str:
+    if (
+        not isinstance(value, str)
+        or not 1 <= len(value) <= 64
+        or any(not (ch.isascii() and (ch.isalnum() or ch in "-_.")) for ch in value)
+    ):
+        raise ValueError("subscriber_id deve conter 1-64 caracteres ASCII seguros")
+    return value
 
 
 class RustEventBridge:
@@ -337,6 +348,99 @@ class RustEventBridge:
             raise ValueError("subscription_id não pode ser vazio")
         with self._lock:
             self._send({"type": "Unsubscribe", "body": {"id": subscription_id}})
+
+    def durable_subscribe(
+        self,
+        subscriber_id: str,
+        patterns: Sequence[str],
+        *,
+        replay_existing: bool = False,
+        timeout: float | None = None,
+    ) -> dict[str, Any]:
+        """Registra uma inscrição persistente, opcionalmente incluindo histórico."""
+        subscriber_id = _durable_subscriber_text(subscriber_id)
+        normalized = [str(pattern).strip() for pattern in patterns]
+        if not normalized or len(normalized) > 64 or any(
+            not pattern or len(pattern) > 256 for pattern in normalized
+        ):
+            raise ValueError("patterns deve conter entre 1 e 64 padrões válidos")
+        with self._lock:
+            self._send(
+                {
+                    "type": "DurableSubscribe",
+                    "body": {
+                        "subscriber_id": subscriber_id,
+                        "patterns": normalized,
+                        "replay_existing": bool(replay_existing),
+                    },
+                }
+            )
+            frame = self._read_until({"DurableSubscribed"}, timeout=timeout)
+            body = frame.get("body") or {}
+            if body.get("subscriber_id") != subscriber_id:
+                raise BridgeProtocolError(
+                    "DurableSubscribed com subscriber_id diferente da solicitação"
+                )
+            return dict(body)
+
+    def durable_pending(
+        self,
+        subscriber_id: str,
+        *,
+        limit: int = 100,
+        timeout: float | None = None,
+    ) -> dict[str, Any]:
+        """Busca eventos pendentes sem avançar o cursor do assinante."""
+        subscriber_id = _durable_subscriber_text(subscriber_id)
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
+            raise ValueError("limit deve ser um inteiro entre 1 e 1000")
+        with self._lock:
+            self._send(
+                {
+                    "type": "DurablePending",
+                    "body": {"subscriber_id": subscriber_id, "limit": limit},
+                }
+            )
+            frame = self._read_until({"DurableEventsResponse"}, timeout=timeout)
+            body = frame.get("body") or {}
+            if body.get("subscriber_id") != subscriber_id:
+                raise BridgeProtocolError(
+                    "DurableEventsResponse com subscriber_id diferente da solicitação"
+                )
+            wire_events = body.get("events")
+            if not isinstance(wire_events, list) or not all(
+                isinstance(event, dict) for event in wire_events
+            ):
+                raise BridgeProtocolError("DurableEventsResponse sem lista de eventos")
+            return {
+                "subscriber_id": subscriber_id,
+                "events": [event_from_wire(event) for event in wire_events],
+                "cursor": body.get("cursor"),
+            }
+
+    def durable_ack(
+        self,
+        subscriber_id: str,
+        event_id: str,
+        *,
+        timeout: float | None = None,
+    ) -> dict[str, Any]:
+        """Confirma uma entrega persistida (somente a mais antiga pendente)."""
+        subscriber_id = _durable_subscriber_text(subscriber_id)
+        if not isinstance(event_id, str) or not event_id.strip():
+            raise ValueError("event_id não pode ser vazio")
+        with self._lock:
+            self._send(
+                {
+                    "type": "DurableAck",
+                    "body": {"subscriber_id": subscriber_id, "event_id": event_id},
+                }
+            )
+            frame = self._read_until({"DurableAckResponse"}, timeout=timeout)
+            body = frame.get("body") or {}
+            if body.get("subscriber_id") != subscriber_id or body.get("event_id") != event_id:
+                raise BridgeProtocolError("DurableAckResponse não corresponde à solicitação")
+            return dict(body)
 
     def next_event(self, timeout: float | None = None) -> Event:
         """Aguarda o próximo frame ``Delivered`` e o converte em ``Event``."""
@@ -914,6 +1018,181 @@ class RustEventBridge:
                     "IdentityPairingResponse não pode expor secret_hash"
                 )
             return session
+
+    def identity_pair_complete(
+        self,
+        session_id: str,
+        *,
+        secret: str | None = None,
+        code: str | None = None,
+        public_key: str,
+        proof: str,
+        nonce: str,
+        timestamp_ms: int,
+        display_name: str,
+        platform: str,
+        refresh_hash: str,
+        model: str | None = None,
+        app_version: str | None = None,
+        timeout: float | None = None,
+    ) -> dict[str, Any]:
+        """Conclui pairing com assinatura P-256; envia hashes ao daemon."""
+        if (secret is None) == (code is None):
+            raise ValueError("informe exatamente um entre secret e code")
+        credential = secret if secret is not None else code
+        assert credential is not None
+        if not isinstance(credential, str) or not credential:
+            raise ValueError("credencial de pairing não pode ser vazia")
+        if not isinstance(timestamp_ms, int) or isinstance(timestamp_ms, bool) or timestamp_ms < 0:
+            raise ValueError("timestamp_ms deve ser inteiro não negativo")
+        if not isinstance(nonce, str) or not 16 <= len(nonce) <= 128:
+            raise ValueError("nonce deve ter 16..=128 caracteres")
+        if not isinstance(public_key, str) or len(public_key) != 130:
+            raise ValueError("public_key deve ser P-256 SEC1 uncompressed em hex")
+        if not isinstance(proof, str) or len(proof) != 128:
+            raise ValueError("proof deve ser ECDSA raw de 64 bytes em hex")
+        for field, value in (("public_key", public_key), ("proof", proof)):
+            if any(ch not in "0123456789abcdefABCDEF" for ch in value):
+                raise ValueError(f"{field} deve estar em hex")
+        body: dict[str, Any] = {
+            "session_id": _identity_text("session_id", session_id),
+            "credential_hash": _identity_sha256(
+                "credential_hash", hashlib.sha256(credential.encode()).hexdigest()
+            ),
+            "refresh_hash": _identity_sha256("refresh_hash", refresh_hash),
+            "public_key": public_key.lower(),
+            "proof": proof.lower(),
+            "nonce": nonce,
+            "timestamp_ms": timestamp_ms,
+            "display_name": _identity_text("display_name", display_name),
+            "platform": _identity_text("platform", platform),
+        }
+        if model is not None:
+            body["model"] = _identity_text("model", model)
+        if app_version is not None:
+            body["app_version"] = _identity_text("app_version", app_version)
+        with self._lock:
+            self._send({"type": "IdentityPairComplete", "body": body})
+            frame = self._read_until({"IdentityPairedResponse"}, timeout=timeout)
+        response = frame.get("body") or {}
+        valid = response.get("valid")
+        if not isinstance(valid, bool):
+            raise BridgeProtocolError("IdentityPairedResponse sem valid booleano")
+        paired = response.get("paired")
+        if not valid:
+            reason = response.get("reason")
+            if reason not in {
+                "invalid_credentials",
+                "pairing_expired",
+                "pairing_consumed",
+            } or paired is not None:
+                raise BridgeProtocolError("IdentityPairedResponse inválida")
+            return {"valid": False, "reason": reason, "paired": None}
+        if not isinstance(paired, dict):
+            raise BridgeProtocolError("IdentityPairedResponse válida sem paired")
+        if not isinstance(paired.get("principal"), dict) or not isinstance(
+            paired.get("device"), dict
+        ):
+            raise BridgeProtocolError("IdentityPairedResponse sem principal/device")
+        return {"valid": True, "reason": None, "paired": dict(paired)}
+
+    def identity_token_rotate(
+        self,
+        refresh_token: str,
+        *,
+        new_refresh_hash: str,
+        access_hash: str,
+        proof: str,
+        nonce: str,
+        timestamp_ms: int,
+        timeout: float | None = None,
+    ) -> dict[str, Any]:
+        """Rotaciona tokens sem transmitir qualquer token bruto ao daemon."""
+        if not isinstance(refresh_token, str) or not refresh_token:
+            raise ValueError("refresh_token não pode ser vazio")
+        if not isinstance(proof, str) or len(proof) != 128:
+            raise ValueError("proof deve ser ECDSA raw de 64 bytes em hex")
+        if any(ch not in "0123456789abcdefABCDEF" for ch in proof):
+            raise ValueError("proof deve estar em hex")
+        if not isinstance(nonce, str) or not 16 <= len(nonce) <= 128:
+            raise ValueError("nonce deve ter 16..=128 caracteres")
+        if not isinstance(timestamp_ms, int) or isinstance(timestamp_ms, bool) or timestamp_ms < 0:
+            raise ValueError("timestamp_ms deve ser inteiro não negativo")
+        body = {
+            "presented_hash": hashlib.sha256(refresh_token.encode("utf-8")).hexdigest(),
+            "new_refresh_hash": _identity_sha256("new_refresh_hash", new_refresh_hash),
+            "access_hash": _identity_sha256("access_hash", access_hash),
+            "proof": proof.lower(),
+            "nonce": nonce,
+            "timestamp_ms": timestamp_ms,
+        }
+        with self._lock:
+            self._send({"type": "IdentityTokenRotate", "body": body})
+            frame = self._read_until({"IdentityTokenResponse"}, timeout=timeout)
+        response = frame.get("body") or {}
+        valid = response.get("valid")
+        if not isinstance(valid, bool):
+            raise BridgeProtocolError("IdentityTokenResponse sem valid booleano")
+        reason = response.get("reason")
+        tokens = response.get("tokens")
+        if valid:
+            if not isinstance(tokens, dict):
+                raise BridgeProtocolError("IdentityTokenResponse válido sem tokens")
+            if not all(
+                isinstance(tokens.get(key), str) and tokens[key]
+                for key in (
+                    "principal_id",
+                    "device_id",
+                    "access_credential_id",
+                    "refresh_credential_id",
+                )
+            ):
+                raise BridgeProtocolError("IdentityTokenResponse com ids inválidos")
+            if not isinstance(tokens.get("access_expires_at"), (int, float)) or not isinstance(
+                tokens.get("refresh_expires_at"), (int, float)
+            ):
+                raise BridgeProtocolError("IdentityTokenResponse sem expiração")
+            return {"valid": True, "reason": None, "tokens": dict(tokens)}
+        if reason not in {"invalid_credentials", "refresh_reuse"} or tokens is not None:
+            raise BridgeProtocolError("IdentityTokenResponse inválida")
+        return {"valid": False, "reason": reason, "tokens": None}
+
+    def identity_access_validate(
+        self,
+        access_token: str,
+        *,
+        timeout: float | None = None,
+    ) -> dict[str, Any] | None:
+        """Valida bearer no daemon e devolve apenas a identidade efetiva."""
+        if not isinstance(access_token, str) or not access_token:
+            raise ValueError("access_token não pode ser vazio")
+        token_hash = hashlib.sha256(access_token.encode("utf-8")).hexdigest()
+        with self._lock:
+            self._send({"type": "IdentityAccessValidate", "body": {"token_hash": token_hash}})
+            frame = self._read_until({"IdentityAccessResponse"}, timeout=timeout)
+        access = (frame.get("body") or {}).get("access")
+        if access is None:
+            return None
+        if not isinstance(access, dict):
+            raise BridgeProtocolError("IdentityAccessResponse com access inválido")
+        if not isinstance(access.get("principal"), dict) or not isinstance(
+            access.get("device"), dict
+        ):
+            raise BridgeProtocolError("IdentityAccessResponse sem principal/device")
+        if not isinstance(access.get("scopes"), list) or any(
+            not isinstance(scope, str) for scope in access["scopes"]
+        ):
+            raise BridgeProtocolError("IdentityAccessResponse sem escopos")
+        if not isinstance(access.get("expires_at"), (int, float)):
+            raise BridgeProtocolError("IdentityAccessResponse sem expiração")
+        autonomy_level = access.get("autonomy_level")
+        if (
+            not isinstance(autonomy_level, int)
+            or isinstance(autonomy_level, bool)
+            or not 0 <= autonomy_level <= 4
+        ):
+            raise BridgeProtocolError("IdentityAccessResponse com autonomia inválida")
+        return dict(access)
 
 
     def identity_init_owner(

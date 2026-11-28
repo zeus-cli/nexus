@@ -18,13 +18,14 @@ Usa recuperação contextual e ranqueamento de relevância.
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any, Mapping
+from typing import Any
 
-from .memory.records import MemoryRecord, MemoryStore
-from .memory.eventstore import EventStore
 from .events import Event
-from .intent_engine import Intent, IntentType
+from .intent_engine import Intent
+from .memory.eventstore import EventStore
+from .memory.records import MemoryStore
 
 
 @dataclass(frozen=True, slots=True)
@@ -227,4 +228,4 @@ class ContextEngine:
         return min(1.0, overlap / len(query_terms))
 
 
-__all__ = ["ContextEngine", "ContextualRepresentation", "ContextBlock"]
+__all__ = ["ContextBlock", "ContextEngine", "ContextualRepresentation"]

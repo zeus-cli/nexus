@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum, auto
-from typing import Any, Mapping
+from typing import Any
 
 
 class AgentRole(Enum):
@@ -110,7 +110,7 @@ __all__ = [
     "AgentManifest",
     "AgentRole",
     "AgentState",
-    "ResourceLimits",
-    "ManifestError",
     "DuplicateAgentId",
+    "ManifestError",
+    "ResourceLimits",
 ]

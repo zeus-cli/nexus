@@ -1,12 +1,11 @@
 
 import asyncio
-from datetime import datetime, timezone
-from unittest.mock import MagicMock, AsyncMock
+from unittest.mock import AsyncMock
 
-from nexus_core.memory.store import Database
 from nexus_core.memory.records import MemoryStore
-from nexus_core.memory.vector import VectorStore
+from nexus_core.memory.store import Database
 from nexus_core.recorder import EventRecorder
+
 
 async def test_hybrid_search():
     # Use an in-memory DB for testing

@@ -3,10 +3,11 @@
 
 from __future__ import annotations
 
-from enum import Enum, auto
-from typing import Any, Optional
 from dataclasses import dataclass
-from .automation_types import Tool, RiskLevel, AccessLevel, ExecutionMode
+from enum import Enum, auto
+
+from .automation_types import AccessLevel, RiskLevel, Tool
+
 
 class PolicyDecision(Enum):
     ALLOW = auto()

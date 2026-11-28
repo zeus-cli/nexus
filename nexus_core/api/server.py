@@ -52,7 +52,9 @@ def run_server(
         info.token, config.safety.autonomy_level, source=info.source
     )
     hub = RealtimeHub(runtime.bus, logger=logging.getLogger("nexus.api.realtime"))
-    app = create_app(runtime, auth=auth, hub=hub)
+    app = create_app(
+        runtime, auth=auth, hub=hub, identity_token=info.token
+    )
 
     bridge_uvicorn_logging()
     bind_port = port or config.api.port

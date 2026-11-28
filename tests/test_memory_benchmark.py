@@ -1,11 +1,11 @@
 
 import asyncio
-import numpy as np
-from datetime import datetime, timezone
-from unittest.mock import MagicMock, AsyncMock
-from nexus_core.memory.store import Database
+from unittest.mock import AsyncMock
+
 from nexus_core.memory.records import MemoryStore
+from nexus_core.memory.store import Database
 from nexus_core.recorder import EventRecorder
+
 
 async def run_benchmark():
     # Setup
@@ -14,7 +14,8 @@ async def run_benchmark():
     db.migrate()
     
     recorder = AsyncMock(spec=EventRecorder)
-    import os, shutil
+    import os
+    import shutil
     vector_dir = "/tmp/nexus_benchmark_vectors"
     if os.path.exists(vector_dir): shutil.rmtree(vector_dir)
     os.makedirs(vector_dir)
@@ -66,7 +67,7 @@ async def run_benchmark():
         if found_sem: results["sem"] += 1
         if found_hyb: results["hyb"] += 1
 
-        print(f"{query:<40} | {str(found_lex):<5} | {str(found_sem):<5} | {str(found_hyb):<5}")
+        print(f"{query:<40} | {found_lex!s:<5} | {found_sem!s:<5} | {found_hyb!s:<5}")
 
     print("-" * 65)
     print(f"TOTALS: Lexical: {results['lex']}/{len(samples)} | Semantic: {results['sem']}/{len(samples)} | Hybrid: {results['hyb']}/{len(samples)}")

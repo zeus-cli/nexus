@@ -42,7 +42,7 @@ from fastapi import (
     WebSocket,
     WebSocketDisconnect,
 )
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -50,6 +50,7 @@ from .. import __version__
 from ..app import NexusRuntime, health, serve
 from ..approval_api import APIUser, ApprovalAPI
 from ..automation import ApprovalRequired, AutomationDenied, AutomationError
+from ..control_plane import ControlPlaneError
 from ..events import Event, Severity, parse_timestamp
 from ..llm_router.gateway import GatewayError
 from ..simulation_types import SimulationParadigm, SimulationParameters
@@ -114,6 +115,55 @@ class ActionRunIn(BaseModel):
     approval_id: str | None = Field(default=None, max_length=64)
 
 
+class ScheduledTaskIn(BaseModel):
+    name: str = Field(min_length=1, max_length=128)
+    kind: Literal["automation", "cognitive"]
+    target: str = Field(min_length=1, max_length=100_000)
+    interval_s: float | None = Field(default=None, ge=1.0, le=31_536_000, allow_inf_nan=False)
+    start_at: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    enabled: bool = True
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class IdentityPrincipalIn(BaseModel):
+    kind: Literal["user", "device", "agent", "service"]
+    display_name: str = Field(min_length=1, max_length=128)
+    role_id: str = Field(min_length=1, max_length=64)
+    parent_id: str | None = Field(default=None, max_length=64)
+    max_autonomy: int = Field(default=0, ge=0, le=4, strict=True)
+
+
+class IdentityRevokeIn(BaseModel):
+    reason: str = Field(min_length=1, max_length=512)
+
+
+class IdentityPairStartIn(BaseModel):
+    role_id: str = Field(min_length=1, max_length=64)
+    constraints: dict[str, Any] = Field(default_factory=dict)
+    ttl_s: float = Field(default=300.0, ge=30.0, le=300.0, allow_inf_nan=False)
+
+
+class IdentityPairCompleteIn(BaseModel):
+    session_id: str = Field(min_length=8, max_length=64)
+    secret: str | None = Field(default=None, min_length=1, max_length=256)
+    code: str | None = Field(default=None, pattern=r"^[0-9]{8}$")
+    public_key: str = Field(min_length=130, max_length=130, pattern=r"^[0-9a-fA-F]{130}$")
+    proof: str = Field(min_length=128, max_length=128, pattern=r"^[0-9a-fA-F]{128}$")
+    nonce: str = Field(min_length=16, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")
+    timestamp_ms: int = Field(ge=0, le=9_007_199_254_740_991, strict=True)
+    display_name: str = Field(min_length=1, max_length=128)
+    platform: str = Field(min_length=1, max_length=64)
+    model: str | None = Field(default=None, max_length=128)
+    app_version: str | None = Field(default=None, max_length=64)
+
+
+class IdentityTokenRotateIn(BaseModel):
+    refresh_token: str = Field(min_length=16, max_length=256)
+    proof: str = Field(min_length=128, max_length=128, pattern=r"^[0-9a-fA-F]{128}$")
+    nonce: str = Field(min_length=16, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")
+    timestamp_ms: int = Field(ge=0, le=9_007_199_254_740_991, strict=True)
+
+
 class ApprovalDecisionIn(BaseModel):
     decision: Literal["approve", "deny", "revoke"]
 
@@ -156,6 +206,7 @@ def create_app(
     *,
     auth: Authenticator,
     hub: RealtimeHub | None = None,
+    identity_token: str | None = None,
 ) -> FastAPI:
     logger = logging.getLogger("nexus.api")
     denial = {"last": 0.0, "suppressed": 0}
@@ -210,12 +261,60 @@ def create_app(
     write = Depends(require_scope("write"))
     execute = Depends(require_scope("execute"))
 
+    async def identity_owner() -> tuple[Any, dict[str, Any]]:
+        client = runtime.control_plane
+        if client is None or not identity_token:
+            raise HTTPException(
+                status_code=503,
+                detail="identidade exige Control Plane habilitado e token local vinculado",
+            )
+        try:
+            status = await asyncio.to_thread(
+                client.identity_owner_status, identity_token
+            )
+        except ControlPlaneError as exc:
+            logger.warning("falha ao resolver owner local de identidade: %s", exc)
+            raise HTTPException(
+                status_code=503, detail="Control Plane de identidade indisponível"
+            ) from exc
+        if not isinstance(status, dict):
+            raise HTTPException(
+                status_code=503, detail="Control Plane retornou estado de owner inválido"
+            )
+        principal = status.get("principal")
+        if not status.get("initialized") or not isinstance(principal, dict):
+            raise HTTPException(
+                status_code=409,
+                detail="owner local não inicializado; execute 'nexus identity init'",
+            )
+        if not isinstance(principal.get("id"), str) or not principal["id"]:
+            raise HTTPException(
+                status_code=503, detail="Control Plane retornou owner inválido"
+            )
+        return client, principal
+
+    async def identity_call(method: Any, *args: Any, **kwargs: Any) -> Any:
+        try:
+            return await asyncio.to_thread(method, *args, **kwargs)
+        except ControlPlaneError as exc:
+            logger.warning("operação de identidade recusada/indisponível: %s", exc)
+            raise HTTPException(
+                status_code=503, detail="operação de identidade indisponível"
+            ) from exc
+
+    async def identity_audit(event: Event) -> None:
+        try:
+            await runtime.recorder.record(event)
+        except Exception as exc:  # noqa: BLE001 - auditoria é best-effort após commit.
+            # Identity state may already be committed in the Control Plane.
+            # Do not withhold a one-time pairing secret/token after that commit.
+            logger.warning(
+                "falha ao gravar auditoria de identidade (%s)", type(exc).__name__
+            )
+
     async def maintenance() -> None:
         """Mantém heartbeat e retenção dentro do processo da API."""
-        try:
-            await serve(runtime, interval=HEARTBEAT_INTERVAL)
-        except asyncio.CancelledError:
-            raise
+        await serve(runtime, interval=HEARTBEAT_INTERVAL)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -589,26 +688,25 @@ def create_app(
         return {"items": sched.list_tasks(), "running": sched.running}
 
     @app.post(f"{API_PREFIX}/scheduler/tasks", dependencies=[write])
-    async def create_scheduled(body: dict[str, Any]) -> dict[str, Any]:
-        from ..scheduler import SchedulerError
+    async def create_scheduled(body: ScheduledTaskIn) -> dict[str, Any]:
+        from ..scheduler import SchedulerError, TaskAlreadyExists
         sched = runtime.scheduler
         if sched is None:
             raise HTTPException(status_code=503, detail="agendador indisponível")
-        for field in ("name", "kind", "target"):
-            if field not in body:
-                raise HTTPException(status_code=422, detail=f"campo ausente: {field}")
-        if body["kind"] not in ("automation", "cognitive"):
-            raise HTTPException(status_code=422, detail="kind deve ser 'automation' ou 'cognitive'")
         try:
             task_id = sched.schedule(
-                name=str(body["name"])[:128],
-                kind=body["kind"],
-                target=str(body["target"]),
-                interval_s=body.get("interval_s"),
-                enabled=bool(body.get("enabled", True)),
+                name=body.name,
+                kind=body.kind,
+                target=body.target,
+                interval_s=body.interval_s,
+                start_at=body.start_at,
+                metadata=body.metadata,
+                enabled=body.enabled,
             )
-        except SchedulerError as exc:
+        except TaskAlreadyExists as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except SchedulerError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
         return {"task_id": task_id}
 
     @app.delete(f"{API_PREFIX}/scheduler/tasks/{{task_id}}", dependencies=[write])
@@ -630,11 +728,316 @@ def create_app(
             return {"items": []}
         return {"items": sched.get_history(limit=limit)}
 
+    # -- identidade local (T8; o Control Plane continua opt-in) -------------
+    @app.get(f"{API_PREFIX}/identity/whoami", dependencies=[read])
+    async def identity_whoami() -> dict[str, Any]:
+        client, principal = await identity_owner()
+        scopes = await identity_call(
+            client.identity_effective_scopes, principal["id"]
+        )
+        return {"principal": principal, "scopes": scopes}
+
+    @app.get(f"{API_PREFIX}/identity/principals", dependencies=[read])
+    async def identity_principals(
+        kind: str | None = Query(default=None, min_length=1, max_length=32),
+        status: str | None = Query(default=None, min_length=1, max_length=32),
+    ) -> dict[str, Any]:
+        client, principal = await identity_owner()
+        items = await identity_call(
+            client.identity_list,
+            principal["id"],
+            kind=kind,
+            status=status,
+        )
+        return {"items": items, "count": len(items)}
+
+    @app.post(f"{API_PREFIX}/identity/principals", status_code=201, dependencies=[write])
+    async def identity_create_principal(body: IdentityPrincipalIn) -> dict[str, Any]:
+        client, owner = await identity_owner()
+        principal = await identity_call(
+            client.identity_create_principal,
+            owner["id"],
+            kind=body.kind,
+            display_name=body.display_name,
+            role_id=body.role_id,
+            parent_id=body.parent_id,
+            max_autonomy=body.max_autonomy,
+        )
+        await runtime.recorder.record(
+            Event(
+                kind="identity.principal.created",
+                source=SOURCE,
+                payload={
+                    "principal_id": principal.get("id"),
+                    "kind": principal.get("kind"),
+                    "role": principal.get("role_id"),
+                    "actor_id": owner["id"],
+                },
+                dedup=False,
+            )
+        )
+        return {"principal": principal}
+
+    @app.post(
+        f"{API_PREFIX}/identity/principals/{{principal_id}}/revoke",
+        dependencies=[write],
+    )
+    async def identity_revoke_principal(
+        principal_id: str, body: IdentityRevokeIn
+    ) -> dict[str, Any]:
+        client, owner = await identity_owner()
+        summary = await identity_call(
+            client.identity_revoke_principal,
+            owner["id"],
+            principal_id,
+            body.reason,
+        )
+        await runtime.recorder.record(
+            Event(
+                kind="identity.principal.revoked",
+                source=SOURCE,
+                payload={
+                    "principal_id": principal_id,
+                    "reason": body.reason,
+                    "actor_id": owner["id"],
+                },
+                dedup=False,
+            )
+        )
+        return summary
+
+    @app.get(f"{API_PREFIX}/identity/devices", dependencies=[read])
+    async def identity_devices() -> dict[str, Any]:
+        client, owner = await identity_owner()
+        items = await identity_call(
+            client.identity_device_list, owner["id"]
+        )
+        return {"items": items, "count": len(items)}
+
+    @app.post(f"{API_PREFIX}/identity/pairing", status_code=201, dependencies=[write])
+    async def identity_pair_start(
+        body: IdentityPairStartIn, response: Response
+    ) -> dict[str, Any]:
+        client, owner = await identity_owner()
+        result = await identity_call(
+            client.identity_pair_start,
+            owner["id"],
+            body.role_id,
+            constraints=body.constraints,
+            ttl_s=body.ttl_s,
+        )
+        session = result["session"]
+        secret = result["secret"]
+        code = result["code"]
+        response.headers["Cache-Control"] = "no-store"
+        await identity_audit(
+            Event(
+                kind="identity.pairing.created",
+                source=SOURCE,
+                payload={
+                    "session_id": session["id"],
+                    "role_id": session["role_id"],
+                    "actor_id": owner["id"],
+                    "expires_at": session["expires_at"],
+                },
+                dedup=False,
+            )
+        )
+        return {
+            "session_id": session["id"],
+            "secret": secret,
+            "code": code,
+            "expires_at": session["expires_at"],
+            "qr_uri": f"nexus://pair?session={session['id']}&secret={secret}",
+        }
+
+    @app.post(f"{API_PREFIX}/identity/pair")
+    async def identity_pair_complete(
+        body: IdentityPairCompleteIn, response: Response, request: Request
+    ) -> dict[str, Any]:
+        response.headers["Cache-Control"] = "no-store"
+        if (body.secret is None) == (body.code is None):
+            raise HTTPException(
+                status_code=422, detail="informe exatamente um entre secret e code"
+            )
+        client = runtime.control_plane
+        if client is None:
+            raise HTTPException(
+                status_code=503, detail="Control Plane de identidade indisponível"
+            )
+        result = await identity_call(
+            client.identity_pair_complete,
+            body.session_id,
+            secret=body.secret,
+            code=body.code,
+            public_key=body.public_key,
+            proof=body.proof,
+            nonce=body.nonce,
+            timestamp_ms=body.timestamp_ms,
+            display_name=body.display_name,
+            platform=body.platform,
+            model=body.model,
+            app_version=body.app_version,
+        )
+        if result.get("valid") is False:
+            reason = result.get("reason", "invalid_credentials")
+            await audit_denial(request, f"pairing recusado: {reason}")
+            status_code = {
+                "pairing_expired": 410,
+                "pairing_consumed": 409,
+            }.get(reason, 401)
+            raise HTTPException(
+                status_code=status_code,
+                detail="pairing expirado, consumido ou inválido",
+                headers={"WWW-Authenticate": "Bearer"} if status_code == 401 else None,
+            )
+        paired = result["paired"]
+        principal = paired["principal"]
+        device = paired["device"]
+        response.headers["Cache-Control"] = "no-store"
+        await identity_audit(
+            Event(
+                kind="identity.device.paired",
+                source=SOURCE,
+                payload={
+                    "session_id": body.session_id,
+                    "principal_id": principal["id"],
+                    "device_id": device["id"],
+                    "actor": "device_pairing",
+                },
+                dedup=False,
+            )
+        )
+        return {
+            "principal": principal,
+            "device": device,
+            "refresh_token": result["refresh_token"],
+            "refresh_expires_at": paired["refresh_expires_at"],
+        }
+
+    @app.post(f"{API_PREFIX}/identity/token")
+    async def identity_token_rotate(
+        body: IdentityTokenRotateIn, response: Response, request: Request
+    ) -> dict[str, Any]:
+        response.headers["Cache-Control"] = "no-store"
+        client = runtime.control_plane
+        if client is None:
+            raise HTTPException(
+                status_code=503, detail="Control Plane de identidade indisponível"
+            )
+        result = await identity_call(
+            client.identity_token_rotate,
+            body.refresh_token,
+            proof=body.proof,
+            nonce=body.nonce,
+            timestamp_ms=body.timestamp_ms,
+        )
+        if not result.get("valid"):
+            await audit_denial(
+                request,
+                f"renovação de token recusada: {result.get('reason', 'invalid_credentials')}",
+            )
+            raise HTTPException(
+                status_code=401,
+                detail="refresh token ou prova inválida",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        response.headers["Cache-Control"] = "no-store"
+        await identity_audit(
+            Event(
+                kind="identity.token.rotated",
+                source=SOURCE,
+                payload={
+                    "principal_id": result["principal_id"],
+                    "device_id": result["device_id"],
+                    "actor": "device_token_rotation",
+                },
+                dedup=False,
+            )
+        )
+        return {
+            "principal_id": result["principal_id"],
+            "device_id": result["device_id"],
+            "access_token": result["access_token"],
+            "access_expires_at": result["access_expires_at"],
+            "refresh_token": result["refresh_token"],
+            "refresh_expires_at": result["refresh_expires_at"],
+        }
+
+    @app.get(f"{API_PREFIX}/identity/self")
+    async def identity_device_self(
+        response: Response,
+        request: Request,
+        authorization: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        response.headers["Cache-Control"] = "no-store"
+        token = _bearer(authorization)
+        if token is None:
+            await audit_denial(request, "access token ausente ou inválido")
+            raise HTTPException(
+                status_code=401,
+                detail="access token ausente ou inválido",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        client = runtime.control_plane
+        if client is None:
+            raise HTTPException(
+                status_code=503, detail="Control Plane de identidade indisponível"
+            )
+        access = await identity_call(client.identity_access_validate, token)
+        if access is None:
+            await audit_denial(request, "access token ausente ou inválido")
+            raise HTTPException(
+                status_code=401,
+                detail="access token ausente ou inválido",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        if "identity.self.read" not in access["scopes"]:
+            await audit_denial(request, "principal sem escopo identity.self.read")
+            raise HTTPException(
+                status_code=403, detail="principal sem escopo identity.self.read"
+            )
+        response.headers["Cache-Control"] = "no-store"
+        return {
+            "principal": access["principal"],
+            "device": access["device"],
+            "scopes": access["scopes"],
+            "expires_at": access["expires_at"],
+        }
+
+    @app.delete(
+        f"{API_PREFIX}/identity/devices/{{device_id}}",
+        dependencies=[write],
+    )
+    async def identity_revoke_device(
+        device_id: str, body: IdentityRevokeIn
+    ) -> dict[str, Any]:
+        client, owner = await identity_owner()
+        summary = await identity_call(
+            client.identity_device_revoke,
+            owner["id"],
+            device_id,
+            body.reason,
+        )
+        await runtime.recorder.record(
+            Event(
+                kind="identity.device.revoked",
+                source=SOURCE,
+                payload={
+                    "device_id": device_id,
+                    "reason": body.reason,
+                    "actor_id": owner["id"],
+                },
+                dedup=False,
+            )
+        )
+        return summary
+
     # -- aprovações HITL ------------------------------------------------------
     @app.get(f"{API_PREFIX}/approvals/pending", dependencies=[read])
     async def list_pending_approvals() -> dict[str, Any]:
         api = ApprovalAPI(runtime.approvals)
-        pending = api.list_pending()
+        pending = await asyncio.to_thread(api.list_pending)
         return {"items": pending, "count": len(pending)}
 
     # Rotas estáticas devem ser declaradas antes da rota dinâmica
@@ -647,13 +1050,15 @@ def create_app(
         offset: int = Query(default=0, ge=0),
     ) -> dict[str, Any]:
         api = ApprovalAPI(runtime.approvals)
-        items = api.get_history(limit=limit, status=status, offset=offset)
+        items = await asyncio.to_thread(
+            api.get_history, limit=limit, status=status, offset=offset
+        )
         return {"items": items, "count": len(items), "limit": limit, "offset": offset}
 
     @app.get(f"{API_PREFIX}/approvals/{{request_id}}", dependencies=[read])
     async def get_approval(request_id: str) -> dict[str, Any]:
         api = ApprovalAPI(runtime.approvals)
-        details = api.get_details(request_id)
+        details = await asyncio.to_thread(api.get_details, request_id)
         if details is None:
             raise HTTPException(status_code=404, detail="solicitação de aprovação não encontrada")
         return details
@@ -664,13 +1069,13 @@ def create_app(
         user = APIUser(user_id="api-client", name="cliente da API", role="OPERATOR")
 
         if body.decision == "approve":
-            ok = api.approve(request_id, user)
+            ok = await asyncio.to_thread(api.approve, request_id, user)
             action = "aprovada"
         elif body.decision == "deny":
-            ok = api.deny(request_id, user)
+            ok = await asyncio.to_thread(api.deny, request_id, user)
             action = "negada"
         else:  # revoke
-            ok = api.revoke(request_id, user)
+            ok = await asyncio.to_thread(api.revoke, request_id, user)
             action = "revogada"
 
         if not ok:

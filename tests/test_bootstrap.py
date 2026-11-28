@@ -1,9 +1,11 @@
 
-import pytest
-import os
 import tempfile
 from pathlib import Path
-from nexus_core.app import bootstrap, NexusRuntime
+
+import pytest
+
+from nexus_core.app import NexusRuntime, bootstrap
+
 
 @pytest.fixture
 def temp_config():

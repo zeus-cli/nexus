@@ -12,11 +12,12 @@ from __future__ import annotations
 import asyncio
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import Enum, auto
-from typing import Any, Callable, Mapping
+from typing import Any
 
-from .agent_manifest import AgentManifest, AgentState
+from .agent_manifest import AgentState
 from .agent_registry import AgentRegistry
 from .execution_gate import ExecutionGate, GateDecision
 
@@ -314,7 +315,7 @@ class AgentRuntime:
                 return self._cancelled_result(task, started, execution_id)
             raise
 
-        except asyncio.TimeoutError:
+        except TimeoutError:
             if self._is_cancelled(task_id):
                 return self._cancelled_result(task, started, execution_id)
             duration_ms = (time.monotonic() - started) * 1000.0
@@ -457,10 +458,10 @@ class AgentRuntime:
 
 
 __all__ = [
-    "AgentRuntime",
-    "AgentTask",
     "AgentExecutionResult",
     "AgentExecutionStatus",
-    "AgentRuntimeError",
     "AgentNotAuthorized",
+    "AgentRuntime",
+    "AgentRuntimeError",
+    "AgentTask",
 ]

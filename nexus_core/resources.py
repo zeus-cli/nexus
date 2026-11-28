@@ -1,8 +1,9 @@
 """Monitoramento de recursos do sistema para estabilidade do NEXUS."""
 
-import psutil
-import os
 from typing import Any
+
+import psutil
+
 
 class ResourceManager:
     """Monitora CPU, RAM e Swap para prevenir travamentos em hardware limitado."""

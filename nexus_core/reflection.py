@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-from enum import Enum, auto
 from dataclasses import dataclass
-from typing import Any, Optional
+from enum import Enum, auto
+from typing import Any
+
 from .llm_router.gateway import LLMGateway
 from .llm_router.json_utils import extract_json_object
+
 
 class ReflectionDecision(Enum):
     SUCCESS = auto()            # Goal achieved
@@ -87,5 +89,5 @@ class ReflectionEngine:
             # Fallback to REPLAN on failure to critique
             return ReflectionResult(
                 decision=ReflectionDecision.REPLAN,
-                justification=f"Critique failed: {str(e)}",
+                justification=f"Critique failed: {e!s}",
             )

@@ -1,16 +1,14 @@
-from unittest.mock import MagicMock
-
 import asyncio
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock
 
-from nexus_core.cognitive import CognitiveCore, TaskResult
+from nexus_core.automation import AutomationEngine
+from nexus_core.cognitive import CognitiveCore
 from nexus_core.llm_router.gateway import CompletionResult, LLMGateway
 from nexus_core.memory.records import MemoryStore
 from nexus_core.recorder import EventRecorder
-from nexus_core.automation import AutomationEngine
 from nexus_core.reflection import ReflectionDecision, ReflectionResult
+
 
 @dataclass
 class MockCompletion:

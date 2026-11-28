@@ -268,4 +268,4 @@ class IntentEngine:
         return mapping.get(intent_type, ())
 
 
-__all__ = ["IntentEngine", "Intent", "IntentType", "RiskLevel"]
+__all__ = ["Intent", "IntentEngine", "IntentType", "RiskLevel"]

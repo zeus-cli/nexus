@@ -8,14 +8,14 @@ de falhas.
 from __future__ import annotations
 
 import asyncio
-from typing import Any, Callable, Mapping
+from collections.abc import Mapping
+from typing import Any
 
 from .agent_registry import AgentRegistry, AgentRole, AgentState
 from .agent_runtime import (
-    AgentRuntime,
-    AgentTask,
     AgentExecutionResult,
     AgentExecutionStatus,
+    AgentRuntime,
 )
 
 

@@ -13,17 +13,16 @@ from __future__ import annotations
 
 from typing import Any
 
-from .agent_manifest import AgentManifest, AgentRole
 from .agent_orchestrator import AgentOrchestrator
 from .agent_registry import AgentRegistry
 from .agent_runtime import AgentRuntime
 from .cognitive import CognitiveCore
-from .decision_engine import DecisionEngine, DecisionOption, ApprovalRequirement
-from .experience_consolidation import ExperienceConsolidationEngine, ExperienceType
+from .decision_engine import ApprovalRequirement, DecisionEngine, DecisionOption
 from .execution_gate import ExecutionGate, GateDecision
+from .experience_consolidation import ExperienceConsolidationEngine, ExperienceType
 from .intent_engine import IntentEngine
 from .knowledge_engine import KnowledgeEngine, KnowledgeKind, KnowledgeSource
-from .planner_engine import PlannerEngine, PlanStep
+from .planner_engine import PlannerEngine
 from .reflection import ReflectionEngine
 
 

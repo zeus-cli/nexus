@@ -8,8 +8,9 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import datetime, timedelta, timezone
-from typing import Any, Iterator, Sequence
+from collections.abc import Iterator, Sequence
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from ..events import Event, Severity, parse_timestamp
 from .store import Database
@@ -99,7 +100,7 @@ class EventStore:
                         dedup_key,
                         event.correlation_id,
                         event.created_at.isoformat(),
-                        datetime.now(timezone.utc).isoformat(),
+                        datetime.now(UTC).isoformat(),
                     ),
                 )
             except sqlite3.IntegrityError as exc:
@@ -188,7 +189,7 @@ class EventStore:
         """Remove eventos além da retenção configurada. Retorna quantos saíram."""
         if self._retention is None:
             return 0
-        reference = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+        reference = (now or datetime.now(UTC)).astimezone(UTC)
         return self.purge(older_than=reference - self._retention)
 
     def verify(self) -> dict[str, Any]:

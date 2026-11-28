@@ -10,10 +10,10 @@ por modelos; todas usam argumentos estruturados com esquema explícito.
 
 from __future__ import annotations
 
-import uuid
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from enum import Enum, auto
-from typing import Any, Callable, Mapping
+from typing import Any
 
 
 class ToolRiskLevel(Enum):
@@ -146,11 +146,11 @@ class ToolRegistry:
 
 
 __all__ = [
-    "ToolRegistry",
-    "ToolSpec",
-    "ToolRiskLevel",
     "ToolAccessLevel",
     "ToolExecutionMode",
-    "ToolRegistryError",
     "ToolNotFound",
+    "ToolRegistry",
+    "ToolRegistryError",
+    "ToolRiskLevel",
+    "ToolSpec",
 ]

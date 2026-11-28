@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 from unittest.mock import MagicMock
 
 import pytest
@@ -13,8 +12,8 @@ from nexus_core.agent_registry import AgentRegistry
 from nexus_core.agent_runtime import AgentRuntime
 from nexus_core.cognitive import CognitiveCore
 from nexus_core.decision_engine import DecisionEngine
-from nexus_core.experience_consolidation import ExperienceConsolidationEngine
 from nexus_core.execution_gate import ExecutionGate
+from nexus_core.experience_consolidation import ExperienceConsolidationEngine
 from nexus_core.integration import NEXUSIntegration
 from nexus_core.intent_engine import IntentEngine
 from nexus_core.knowledge_engine import KnowledgeEngine
