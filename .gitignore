@@ -68,3 +68,6 @@ __debug_bin__
 # --- Documentação gerada ---
 site/
 docs/_build/
+
+# --- CodeGraph (índice local) ---
+.codegraph/
