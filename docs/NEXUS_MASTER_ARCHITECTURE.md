@@ -460,9 +460,12 @@ Não habilitar o modo autoritativo no servidor até o gate T7.6 do
 
 ## 15. Registro de validação
 
-- A última execução completa registrada no ADR 0021 é do T6 (2026-11-16): 516
-  testes Python, 12 subtests e 86 testes Rust no daemon.
+- A execução completa da árvore atual (2026-11-28) registrou 569 testes Python,
+  12 subtests, 139 testes Rust no daemon, 3 no sentinel e 3 no frontend. O
+  `ruff` ficou em 60 achados, todos de política de erro (`BLE001`, `S110`,
+  `TRY004`), com o gate `E9,F63,F7,F82` limpo.
+- O baseline histórico do ADR 0021 (T6, 2026-11-16) permanece em 516 testes
+  Python, 12 subtests e 86 testes Rust no daemon.
 - O ADR 0023 registra validações focadas de T8.1–T8.4, incluindo 134 testes
   Rust e 109 testes Python na validação do T8.4.
-- Não há execução completa registrada após T8.4. Esses números são datados e
-  não descrevem uma execução da árvore de trabalho atual.
+- A validação no host definitivo do T7 (Acer) continua pendente.

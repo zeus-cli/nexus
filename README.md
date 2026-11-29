@@ -99,12 +99,12 @@ cargo test --manifest-path core/nexus-daemon/Cargo.toml
 cargo test --manifest-path core-rust/Cargo.toml
 ```
 
-A última execução completa documentada no ADR 0021 (T6, 2026-11-16) registrou
-516 testes Python, 12 subtests e 86 testes Rust no daemon. Essa contagem é um
-baseline histórico: as alterações T8 posteriores ainda precisam de uma
-execução completa no Acer antes de o T7 ser fechado. Consulte
-[`docs/README.md`](docs/README.md) para distinguir resultados históricos de
-validações atuais.
+A execução completa da árvore atual (2026-11-28) registrou 569 testes Python,
+12 subtests, 139 testes Rust no daemon, 3 no sentinel e 3 no frontend. O
+baseline histórico do ADR 0021 (T6, 2026-11-16) permanece em 516 testes Python,
+12 subtests e 86 testes Rust no daemon. A repetição no host definitivo do T7
+(Acer) continua pendente. Consulte [`docs/README.md`](docs/README.md) para
+distinguir resultados históricos de validações atuais.
 
 ## Documentação
 

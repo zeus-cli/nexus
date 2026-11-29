@@ -73,9 +73,10 @@ formato de `docs/adr/`.
   nexus`) — units de usuário sem linger só sobem no login, o que não serve para
   um servidor.
 - [ ] **T7.1.6** Rodar a suíte no host definitivo e registrar os números:
-  `pytest tests/` e `cargo test` no daemon. O último baseline completo conhecido
-  é do T6 (2026-11-16): 516 testes Python + 12 subtests e 86 testes Rust; não
-  representa uma execução da árvore atual.
+  `pytest tests/` e `cargo test` no daemon. O baseline histórico do T6
+  (2026-11-16) é 516 testes Python + 12 subtests e 86 testes Rust; a árvore
+  atual (2026-11-28) registrou 569 testes Python + 12 subtests, 139 no daemon,
+  3 no sentinel e 3 no frontend, mas ainda falta repetir no host definitivo.
 - [ ] **T7.1.7** Validar `nexus status`, `nexus diagnostics run sys.uptime` e
   `nexus db backup`.
 

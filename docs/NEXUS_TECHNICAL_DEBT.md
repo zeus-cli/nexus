@@ -168,7 +168,7 @@ testes.
 | P0 | TD-001, TD-010 (abertos); TD-002 (parcial, Acer pendente) |
 | P1 | TD-007 (aceito), TD-008 (resolvido), TD-012, TD-014, TD-020 (resolvido), TD-022 (resolvido) |
 | P2 | TD-003 (resolvido), TD-005, TD-009, TD-013 (resolvido), TD-017 (resolvido), TD-019 (resolvido), TD-021 (parcial) |
-| P3 | TD-004 |
+| P3 | TD-004, TD-023 |
 | P4 | TD-006 (parcial) |
 
 ---
@@ -295,3 +295,21 @@ continua o padrão e o daemon indisponível nega execução (fail-closed).
 **Próxima ação:** manter o schema de aprovações/execuções em paridade com o
 Python em futuras migrações, validar a recuperação de órfãos no host real do
 T7 e não expor o socket IPC remotamente antes do T9/T10.
+
+---
+
+## TD-023 — Achados residuais de lint (P3) — ACEITO (2026-11-28)
+
+**Descrição:** após o mutirão de limpeza do T8, o `ruff` ainda reporta 60
+achados: `BLE001` (27, `except Exception`), `S110` (18, `try/except/pass`) e
+`TRY004` (15, `ValueError` onde o ruff espera `TypeError`).
+
+**Decisão:** o CI bloqueia apenas `E9,F63,F7,F82` e publica o relatório
+completo como não bloqueante. Os três grupos restantes exigem decisão de
+política: `BLE001`/`S110` cobrem caminhos de cleanup best-effort e fail-safe
+intencionais; `TRY004` mudaria contratos de exceção públicos. Um `noqa`
+pontual com justificativa é preferível a uma correção cega.
+
+**Próxima ação:** revisar os três grupos quando a política de tratamento de
+erros for formalizada; até lá, manter o gate mínimo e não introduzir novos
+achados.
