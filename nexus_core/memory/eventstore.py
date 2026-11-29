@@ -286,6 +286,8 @@ class EventStore:
                 dedup=row["dedup_key"] is not None,
             )
         except (ValueError, TypeError, json.JSONDecodeError) as exc:
+            # sqlite3.Row: ``in row`` testa valores, não chaves; ``row.keys()`` é necessário.
+            event_id = row["event_id"] if "event_id" in row.keys() else "?"  # noqa: SIM118
             raise CorruptEventError(
-                f"evento corrompido (id={row['event_id'] if 'event_id' in row.keys() else '?'}): {exc}"
+                f"evento corrompido (id={event_id}): {exc}"
             ) from exc

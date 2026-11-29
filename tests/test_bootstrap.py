@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from nexus_core.app import NexusRuntime, bootstrap
+from nexus_core.config import ConfigError
 
 
 @pytest.fixture
@@ -53,5 +54,5 @@ async def test_bootstrap_invalid_config():
     with tempfile.TemporaryDirectory() as tmpdir:
         config_file = Path(tmpdir) / "invalid.toml"
         config_file.write_text("invalid = config")
-        with pytest.raises(Exception):
+        with pytest.raises(ConfigError):
             bootstrap(config_path=config_file)
