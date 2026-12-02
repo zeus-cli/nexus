@@ -49,12 +49,36 @@ def test_upsert_replaces_existing_and_delete_escapes_id(tmp_path) -> None:
     assert store._db is not None
     table = store._db.open_table("nexus_memories")
     assert table.count_rows() == 1
-    assert table.to_pandas().iloc[0]["memory_id"] == memory_id
+    assert table.to_arrow().column("memory_id").to_pylist() == [memory_id]
 
     store.delete(memory_id)
     # O handle aberto antes do delete continua vendo a versão antiga da tabela.
     table = store._db.open_table("nexus_memories")
     assert table.count_rows() == 0
+
+
+def test_search_without_pandas(tmp_path, monkeypatch) -> None:
+    pytest.importorskip("lancedb")
+    from lancedb.query import LanceQueryBuilder
+
+    def missing_pandas(*args, **kwargs):
+        raise ModuleNotFoundError("No module named 'pandas'")
+
+    monkeypatch.setattr(LanceQueryBuilder, "to_pandas", missing_pandas)
+    store = VectorStore(str(tmp_path / "vectors"))
+    vectors = {
+        "first": np.array([1.0, 0.0], dtype=np.float32),
+        "second": np.array([0.0, 1.0], dtype=np.float32),
+        "query": np.array([1.0, 0.0], dtype=np.float32),
+    }
+    store.embed = vectors.__getitem__  # type: ignore[method-assign]
+    store.upsert("near", "first")
+    store.upsert("far", "second")
+
+    results = store.search("query")
+    assert [result.memory_id for result in results] == ["near", "far"]
+    assert [result.score for result in results] == pytest.approx([0.0, 2.0])
+    assert [result.memory_id for result in store.search("query", limit=1)] == ["near"]
 
 
 def test_transient_upsert_failure_does_not_disable_store(monkeypatch) -> None:

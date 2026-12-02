@@ -1,49 +1,37 @@
-
-import asyncio
+import numpy as np
 
 from nexus_core.memory.records import MemoryStore
 from nexus_core.memory.store import Database
+from nexus_core.memory.vector import VectorStore
 
 
-async def test_hybrid_search():
-    # Use an in-memory DB for testing
-    db = Database(":memory:")
-    db.connect()
-    db.migrate()
-    
-    # Init MemoryStore (using a temp dir for LanceDB)
-    import os
-    import shutil
-    vector_dir = "/tmp/nexus_test_vectors"
-    if os.path.exists(vector_dir):
-        shutil.rmtree(vector_dir)
-    os.makedirs(vector_dir)
-    
-    store = MemoryStore(db, vector_dir=vector_dir)
-    
-    # 1. Add a specific memory
-    # Content about "The system's stability is excellent"
-    rec = store.create(
-        kind="semantic",
-        title="System Stability",
-        content="The Linux kernel provides a very stable environment for cognitive agents.",
+def test_hybrid_search(tmp_path, monkeypatch):
+    content = "The Linux kernel provides a very stable environment for cognitive agents."
+    other_content = "The sky is blue on a clear day."
+    query = "reliability of the operating system"
+    vectors = {
+        content: np.array([1.0, 0.0], dtype=np.float32),
+        other_content: np.array([0.0, 1.0], dtype=np.float32),
+        query: np.array([1.0, 0.0], dtype=np.float32),
+    }
+    monkeypatch.setattr(
+        VectorStore,
+        "embed",
+        lambda self, text: vectors[text],
     )
-    
-    print(f"Created memory: {rec.memory_id}")
-    
-    # 2. Test Lexical Search (exact word 'stable')
-    lex_res = store.search("stable", hybrid=False)
-    print(f"Lexical results for 'stable': {len(lex_res)}")
-    assert len(lex_res) > 0
-    
-    # 3. Test Semantic Search (synonym 'reliability' or 'robustness')
-    # 'robustness' is semantically close to 'stable'
-    sem_res = store.search("reliability of the operating system", hybrid=True)
-    print(f"Hybrid results for 'reliability of the operating system': {len(sem_res)}")
-    assert len(sem_res) > 0
-    assert sem_res[0].memory_id == rec.memory_id
-    
-    print("Hybrid Search Test PASSED")
 
-if __name__ == "__main__":
-    asyncio.run(test_hybrid_search())
+    with Database(":memory:") as db:
+        db.migrate()
+        store = MemoryStore(db, vector_dir=str(tmp_path / "vectors"))
+        rec = store.create(
+            kind="semantic",
+            title="System Stability",
+            content=content,
+        )
+        store.create(kind="semantic", title="Weather", content=other_content)
+
+        assert [item.memory_id for item in store.search("stable")] == [rec.memory_id]
+        assert store.search(query, hybrid=False) == []
+        assert [
+            item.memory_id for item in store.search(query, hybrid=True, limit=1)
+        ] == [rec.memory_id]

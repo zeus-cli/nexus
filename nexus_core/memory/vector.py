@@ -190,10 +190,10 @@ class VectorStore:
             return []
         try:
             table = database.open_table(self._table_name)
-            results = table.search(query_vec).limit(limit).to_pandas()
+            results = table.search(query_vec).limit(limit).to_list()
             return [
                 VectorResult(memory_id=row["memory_id"], score=float(row["_distance"]))
-                for _, row in results.iterrows()
+                for row in results
             ]
         except Exception:  # noqa: BLE001 - vetor é opcional
             return []
