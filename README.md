@@ -10,6 +10,7 @@
   </p>
   <p>
     <a href="#comece-em-minutos">Comece em minutos</a> ·
+    <a href="#status-do-projeto">Status</a> ·
     <a href="#arquitetura">Arquitetura</a> ·
     <a href="#segurança">Segurança</a> ·
     <a href="#documentação">Documentação</a>
@@ -32,10 +33,21 @@ de ferramentas sujeita a políticas e aprovação humana.
 | **Execução governada** | Políticas, aprovações, sandbox e trilha de auditoria. |
 | **Interfaces locais** | CLI, TUI, API e Web HUD para acompanhar e operar o runtime. |
 
-O projeto está em evolução: o catálogo de automação é limitado a diagnósticos
-somente leitura, e a integração completa de identidade e clientes remotos ainda
-está em desenvolvimento. Consulte o [roadmap](ROADMAP.md) para os limites e
-próximas entregas.
+## Status do projeto
+
+> **Em desenvolvimento.** A base local existe, mas a implantação e a experiência
+> multi-dispositivo ainda não foram concluídas.
+
+| Etapa | Situação | Progresso e limites |
+|---|---|---|
+| **T6 — Execution Gate** | Concluído no código | Autoridade Rust opt-in; a validação operacional faz parte do T7. |
+| **T7 — Implantação** | Em andamento | Units e backup preparados; validação operacional e restore no host alvo ainda estão pendentes. |
+| **T8 — Identidade** | Parcial | Pairing P-256 e rotação de credenciais integrados ao daemon; faltam integração geral ao gate, agentes, clientes e restore validado. |
+| **T10 — Event Fabric** | Parcial | Entregas locais duráveis, replay e ACK; claim concorrente, retenção e transporte remoto ainda faltam. |
+| **T9 e T11–T20** | Entregas abertas | Gateway multi-dispositivo e etapas posteriores ainda não foram concluídos, embora existam componentes de base. |
+
+O catálogo de automação permanece limitado a sete diagnósticos somente leitura.
+Consulte o [roadmap](ROADMAP.md) para progresso, dependências e próximos passos.
 
 ## Comece em minutos
 

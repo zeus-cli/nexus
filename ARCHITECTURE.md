@@ -1,6 +1,6 @@
 # Arquitetura do NEXUS
 
-**Atualizado:** 2026-11-20
+**Atualizado:** 2026-12-02
 **Escopo:** resumo da implementação presente no repositório
 **Referência completa:** [`docs/NEXUS_MASTER_ARCHITECTURE.md`](docs/NEXUS_MASTER_ARCHITECTURE.md)
 
@@ -26,8 +26,10 @@ flowchart LR
     Devices[Clientes móveis] -. "T9 / T18 planejados" .-> API
 ```
 
-As conexões tracejadas representam integração futura. Os celulares do diagrama
-ainda não têm pairing nem autenticação individual no NEXUS.
+A conexão com o daemon Rust é opcional; a integração dos clientes móveis é
+planejada. O backend já tem pairing P-256 e credenciais de dispositivo
+integrados ao daemon, mas o fluxo completo nos clientes e a autenticação
+individual em todas as rotas do gateway ainda não estão concluídos.
 
 ## Estado por plano
 

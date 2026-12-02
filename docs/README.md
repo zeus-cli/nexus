@@ -41,18 +41,21 @@ Os documentos em [`adr/`](adr/) preservam decisões e validações por data. As
 contagens de testes neles são históricas; consulte a seção “Validação” do ADR
 mais recente para saber a que revisão cada número se refere.
 
-## Estado resumido — 2026-11-20
+## Estado resumido
 
 - O núcleo cognitivo, a memória híbrida, o Event Fabric, os agentes e a
   simulação têm implementação no repositório.
 - O T6 implementa a autoridade de execução no daemon Rust, mas
   `control_plane.enabled` permanece `false` por padrão.
-- O T7 está em andamento. Instalação, rede, GPU/Ollama e restore do backup
-  ainda precisam de validação no host alvo.
-- A fundação T8.1–T8.4 está no repositório. Pairing dos dispositivos,
-  integração da identidade ao gate e clientes do diagrama continuam pendentes.
-- Gateway multi-dispositivo, mesh de LLMs, DR completo, voz e robótica são
-  etapas futuras do roadmap.
+- O T7 está em andamento. A validação operacional e o restore do backup ainda
+  precisam ser concluídos no host alvo.
+- O T8 é parcial: a fundação T8.1–T8.4, o pairing P-256 e a rotação de
+  credenciais estão implementados. Integração geral ao gate, agentes, painel,
+  clientes e restore validado continuam pendentes.
+- O T10 é parcial: entregas locais duráveis, replay e ACK estão implementados;
+  claim concorrente, retenção, presença e transporte remoto ainda faltam.
+- O T9 e as entregas T11–T20 permanecem abertos, incluindo gateway
+  multi-dispositivo, mesh de LLMs, DR completo, voz e robótica.
 
 ## Convenções editoriais
 

@@ -1,28 +1,30 @@
 # NEXUS Project Audit
 
 **Original audit date:** 2026-11-03
-**Updated:** 2026-11-20
+**Updated:** 2026-12-02
 
 > A auditoria abaixo registra o estado observado até 2026-11-12. O snapshot no
-> início deste documento atualiza o progresso posterior. Para o estado
-> operacional, consulte `ROADMAP.md` e `docs/NEXUS_MASTER_ARCHITECTURE.md`.
+> início deste documento resume o progresso conforme o roadmap. Para os detalhes
+> operacionais, consulte `ROADMAP.md` e `docs/NEXUS_MASTER_ARCHITECTURE.md`.
 
-## 0. Current status — 2026-11-20
+## 0. Current status — conforme o roadmap
 
 - **T6:** Execution Gate autoritativo implementado no daemon Rust. O modo segue
   opt-in e está desativado no `config/nexus.toml` do workspace.
 - **T7:** em andamento. As units e o backup têm artefatos no repositório, mas a
-  instalação, a rede, a GPU/Ollama e o restore ainda não foram validados no
-  servidor alvo.
-- **T8:** T8.1–T8.4 têm catálogo, store Rust, IPC e bootstrap/CLI local do owner.
-  Pairing de dispositivos, integração do gate com principals e clientes ainda
-  não estão concluídos.
-- **Limites atuais:** API com token local único e bind de loopback; sete
-  ferramentas de automação somente leitura; sem namespaces de memória por
-  pessoa/dispositivo.
-- **Validação:** o último registro de suíte completa é o T6, em 2026-11-16
-  (516 testes Python + 12 subtests; 86 testes Rust no daemon). A revisão atual
-  do workspace não tem uma execução completa registrada.
+  validação operacional e o restore no servidor alvo ainda estão pendentes.
+- **T8:** parcial. T8.1–T8.4, pairing P-256 e rotação de credenciais estão
+  implementados; integração geral ao gate, agentes, painel, clientes e restore
+  validado continuam abertos.
+- **T10:** parcial. Entregas locais duráveis, replay e ACK estão implementados;
+  claim concorrente, retenção, presença e transporte remoto ainda faltam.
+- **Próximas etapas:** T9 e T11–T20 permanecem abertos, apesar dos componentes
+  de base já existentes.
+- **Limites atuais:** API restrita ao loopback, sem autenticação individual em
+  todas as rotas; sete ferramentas de automação somente leitura; sem namespaces
+  de memória por pessoa/dispositivo.
+- **Validação:** consulte o [histórico do roadmap](ROADMAP.md#histórico-de-validação)
+  e os resultados do [CI](https://github.com/zeus-cli/nexus/actions/workflows/ci.yml).
 
 Consulte o [plano T7](docs/NEXUS_T7_EXECUTION_PLAN.md), o
 [design T8](docs/NEXUS_T8_IDENTITY_DESIGN.md) e o

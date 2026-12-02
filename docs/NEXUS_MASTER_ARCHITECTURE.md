@@ -1,7 +1,7 @@
 # NEXUS Master Architecture
 
 **Versão:** 1.7
-**Atualizado:** 2026-11-20
+**Atualizado:** 2026-12-02
 **Projeto:** NEXUS — Cognitive Operating System (local-first, híbrido Rust + Python)  
 **Classificação:** Arquitetura autoritativa — descreve o estado REAL do sistema (não apenas o desejado)
 
@@ -443,16 +443,21 @@ T6.
 
 ---
 
-## 14. Estado operacional e próximos passos — 2026-11-20
+## 14. Estado operacional e próximos passos
 
-- **T7:** o ADR 0022 registra decisões baseline. Units, script de backup e
-  runbook existem no workspace; instalação, rede, GPU/Ollama e restore ainda
-  precisam ser validados no host alvo.
-- **T8:** catálogo, validação, `IdentityStore`, IPC e bootstrap/CLI local do
-  owner (T8.1–T8.4) estão implementados. Pairing completo, associação de
-  credenciais de dispositivo ao gate, rotas e painel seguem pendentes.
-- **T9–T20:** gateway autenticado, sincronização multi-dispositivo, namespaces,
-  personalidade, malha LLM, clientes, DR e expansão futura estão no roadmap.
+O [roadmap](../ROADMAP.md) é a fonte de progresso e dependências.
+
+- **T6:** o Execution Gate autoritativo está implementado no daemon Rust;
+  permanece opt-in e depende de validação operacional no T7.
+- **T7:** o ADR 0022, as units, o backup e o runbook existem; a validação
+  operacional e o restore no host alvo continuam pendentes.
+- **T8:** T8.1–T8.4, pairing P-256, rotação de credenciais e rotas locais estão
+  implementados. Integração geral ao gate, agentes, painel, clientes e restore
+  validado ainda faltam.
+- **T10:** entregas locais duráveis, replay e ACK estão implementados; claim
+  concorrente, retenção, presença e transporte remoto ainda faltam.
+- **T9 e T11–T20:** gateway autenticado, namespaces, personalidade, malha LLM,
+  clientes, DR e expansão futura seguem como entregas abertas.
 
 Não habilitar o modo autoritativo no servidor até o gate T7.6 do
 [`plano T7`](NEXUS_T7_EXECUTION_PLAN.md). Não expor o socket IPC pela rede.
