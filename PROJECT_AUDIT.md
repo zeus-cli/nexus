@@ -2,7 +2,6 @@
 
 **Original audit date:** 2026-11-03
 **Updated:** 2026-11-20
-**Workspace:** `/home/nexus/Documentos/nexus`
 
 > A auditoria abaixo registra o estado observado até 2026-11-12. O snapshot no
 > início deste documento atualiza o progresso posterior. Para o estado
@@ -12,10 +11,9 @@
 
 - **T6:** Execution Gate autoritativo implementado no daemon Rust. O modo segue
   opt-in e está desativado no `config/nexus.toml` do workspace.
-- **T7:** em andamento. O Dell Inspiron 15 3511 é a estação de desenvolvimento;
-  o Acer Nitro V15 é o servidor alvo. As units e o backup têm artefatos no
-  repositório, mas a instalação, a rede, a GPU/Ollama e o restore ainda não
-  foram validados no Acer.
+- **T7:** em andamento. As units e o backup têm artefatos no repositório, mas a
+  instalação, a rede, a GPU/Ollama e o restore ainda não foram validados no
+  servidor alvo.
 - **T8:** T8.1–T8.4 têm catálogo, store Rust, IPC e bootstrap/CLI local do owner.
   Pairing de dispositivos, integração do gate com principals e clientes ainda
   não estão concluídos.
@@ -42,7 +40,7 @@ NEXUS is no longer only a prototype. It contains a functioning local-first cogni
 - CLI, TUI and a multi-panel Web HUD;
 - a Rust telemetry sentinel and an activated user-level systemd service.
 
-The remaining gaps are narrower: native GTK4, branding remnants (`zeus`), a read-only tool catalog, optional task encryption that is disabled by default, synchronous SQLite calls in async paths, and support for very large local models on 12 GB RAM.
+The remaining gaps are narrower: native GTK4, branding remnants (`zeus`), a read-only tool catalog, optional task encryption that is disabled by default, synchronous SQLite calls in async paths, and resource limits for very large local models.
 
 ## 2. Component Analysis
 
@@ -65,7 +63,7 @@ The remaining gaps are narrower: native GTK4, branding remnants (`zeus`), a read
 - **Static checks:** `ruff` fatal/undefined-name rules clean; `compileall` clean; `node --check` clean; `git diff --check` clean.
 - **Rust:** not re-run in the 2026-11-12 audit; the sentinel previously had 3 unit tests passing and the daemon build is environment-dependent.
 - **LLM:** local completion through `nexusorbe-llama3.1:latest` succeeded; OpenCode remote models validated separately.
-- **Hardware:** host has 12 GB RAM. Local 3B/8B models are viable; Gemma 4 12B/31B is not practical locally without a larger host or GPU.
+- **Local models:** model feasibility depends on available memory and acceleration; benchmark the target environment before deployment.
 
 ## 4. Findings from the Original Audit
 

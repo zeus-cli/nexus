@@ -13,7 +13,7 @@ NEXUS é um sistema operacional cognitivo local-first organizado em seis planos 
 
 | Plano | Linguagem | Responsabilidade | Estado |
 |-------|-----------|------------------|--------|
-| **Control Plane** | Rust | Autoridade operacional: daemon, ciclo de vida, IPC, segurança determinística | **Implementado no código; operação pendente** (T6 autoritativo é opt-in; T7 no Acer aberto) |
+| **Control Plane** | Rust | Autoridade operacional: daemon, ciclo de vida, IPC, segurança determinística | **Implementado no código; operação pendente** (T6 autoritativo é opt-in; T7 no host alvo aberto) |
 | **Cognitive Plane** | Python | Interpretação de objetivos, raciocínio, plano, memória, roteamento de modelos | **Parcial** (nexus_core v0.2.0 + 6 motores cognitivos da Fase 2 + Knowledge Graph persistente) |
 | **Intelligence Plane** | Python | Multi-agente: registry, runtime, orquestrador, colaboração, revisão adversária | **Implementado** (Fase 4) |
 | **Simulation Plane** | Python | Simulação universal: mundos, entidades, regras, clock, scheduler, cenários, experimentos, métricas, análise | **Parcial** (Fase 5: tipos base, clock, state manager, rules engine, event scheduler, world builder, scenario manager, metrics, analyzer, results store) |
@@ -27,8 +27,8 @@ Os três sistemas (MIND, WORLD, OS) compartilham identidade, memória, contratos
 ## 2. Topologia implementada (estado real)
 
 O runtime local e a autoridade opcional do daemon são os componentes ativos do
-desenho de software. A topologia doméstica com POCO, Xiaomi e Moto G34 ainda é
-alvo de T8–T18; nenhum desses clientes está pareado atualmente.
+desenho de software. A topologia multi-dispositivo ainda é alvo de T8–T18; os
+clientes remotos ainda não estão pareados.
 
 ```
 USUÁRIO / CLI / TUI / WEB HUD
@@ -445,10 +445,9 @@ T6.
 
 ## 14. Estado operacional e próximos passos — 2026-11-20
 
-- **T7:** o Dell Inspiron 15 3511 é a estação de desenvolvimento; o Acer Nitro
-  V15 é o servidor alvo. O ADR 0022 registra decisões baseline. Units, script
-  de backup e runbook existem no workspace; inventário, instalação, rede,
-  GPU/Ollama e restore ainda precisam ser validados no Acer.
+- **T7:** o ADR 0022 registra decisões baseline. Units, script de backup e
+  runbook existem no workspace; instalação, rede, GPU/Ollama e restore ainda
+  precisam ser validados no host alvo.
 - **T8:** catálogo, validação, `IdentityStore`, IPC e bootstrap/CLI local do
   owner (T8.1–T8.4) estão implementados. Pairing completo, associação de
   credenciais de dispositivo ao gate, rotas e painel seguem pendentes.
@@ -468,4 +467,4 @@ Não habilitar o modo autoritativo no servidor até o gate T7.6 do
   Python, 12 subtests e 86 testes Rust no daemon.
 - O ADR 0023 registra validações focadas de T8.1–T8.4, incluindo 134 testes
   Rust e 109 testes Python na validação do T8.4.
-- A validação no host definitivo do T7 (Acer) continua pendente.
+- A validação no host definitivo do T7 continua pendente.

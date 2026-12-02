@@ -5,7 +5,7 @@
 **Verdict at that revision:** READY WITH DOCUMENTED LIMITATIONS
 
 > Esta auditoria é do estado pré-T6, em 2026-11-12. Ela não avalia o T6/T8 nem
-> a implantação do Acer Nitro V15 e não deve ser usada como aprovação da árvore
+> a implantação do servidor alvo e não deve ser usada como aprovação da árvore
 > de trabalho atual. Consulte `ROADMAP.md` para o estado presente.
 
 ## 1. Architectural Consistency
@@ -37,7 +37,7 @@
 ## 3. Reliability & Performance
 
 - **Crash recovery:** `recover_orphans()` handles processes that crashed after `CONSUMED` but before completion.
-- **Memory footprint:** lightweight Python implementation; SQLite and LanceDB keep idle usage low for the 12 GB target.
+- **Memory footprint:** lightweight Python implementation; SQLite and LanceDB keep idle usage low.
 - **Startup:** bootstrap is functional; systemd user units are active and enabled.
 - **Event delivery:** transactional outbox with retry/backoff and dead-letter queue.
 - **Distributed networking:** WebSocket server/client with heartbeats and remote event propagation.

@@ -2,7 +2,6 @@
 
 **Audit Date:** 2026-11-07  
 **Auditor:** Principal Software Architect (NEXUS Master Engineering Specification)  
-**Workspace:** `/home/nexus/Documentos/nexus`  
 **Repository Version:** `nexus-core` 0.2.0 (git master, 2 commits)  
 **Primary Languages:** Python 3.12.3 + Rust  
 **Environment:** Linux (Linux Mint/Ubuntu target), local-first, no network dependency required

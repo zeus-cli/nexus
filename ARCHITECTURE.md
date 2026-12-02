@@ -23,7 +23,7 @@ flowchart LR
     Exec --> Sandbox[Bubblewrap]
     Exec -. "quando control_plane.enabled=true" .-> Daemon[Daemon Rust via UDS]
     Sentinel[Sentinel Rust] -->|UDS · telemetria| Runtime
-    Devices[POCO · Xiaomi · Moto] -. "T9 / T18 planejados" .-> API
+    Devices[Clientes móveis] -. "T9 / T18 planejados" .-> API
 ```
 
 As conexões tracejadas representam integração futura. Os celulares do diagrama
@@ -38,7 +38,7 @@ ainda não têm pairing nem autenticação individual no NEXUS.
 | Intelligence | Registry, runtime, dispatcher, orquestrador e revisão adversária | Sem identidade e dispatch remoto de agentes |
 | Simulation | Mundos, relógio, regras, cenários, métricas e resultados persistentes | Execução de agentes dentro dos mundos é parcial |
 | Execution | Policy, HITL, Execution Gate, sandbox, journal e sete ferramentas read-only | Catálogo de ferramentas de escrita ainda não está habilitado |
-| Control Plane | Daemon Rust, IPC e store persistente de aprovações/execuções | Autoridade Rust é opt-in e falta validar no Acer |
+| Control Plane | Daemon Rust, IPC e store persistente de aprovações/execuções | Autoridade Rust é opt-in e falta validar no host alvo |
 | Distributed | Nós, scheduler, Event Fabric e WebSocket entre nós | Multi-dispositivo autenticado e malha de LLMs pendentes |
 
 ## Fronteiras importantes
@@ -49,8 +49,7 @@ ainda não têm pairing nem autenticação individual no NEXUS.
   integrar principals, devices e escopos ao ciclo de execução.
 - Ferramentas reais não devem ser adicionadas sem política, aprovação,
   isolamento e auditoria.
-- O Acer Nitro V15 é o servidor alvo. O Dell Inspiron 15 3511 é a estação de
-  desenvolvimento; a implantação do T7 continua pendente no Acer.
+- A implantação do T7 continua pendente de validação no host alvo.
 
 ## Próximas etapas
 

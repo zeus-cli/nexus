@@ -1,6 +1,6 @@
 [Unit]
 Description=NEXUS — Control Plane autoritativo (daemon Rust)
-Documentation=file:///home/nexus/Documentos/nexus/README.md
+Documentation=file://%h/Documentos/nexus/README.md
 
 [Service]
 Type=simple

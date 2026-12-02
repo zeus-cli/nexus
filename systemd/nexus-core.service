@@ -1,6 +1,6 @@
 [Unit]
 Description=NEXUS — camada cognitiva local-first (núcleo)
-Documentation=file:///home/nexus/Documentos/nexus/README.md
+Documentation=file://%h/Documentos/nexus/README.md
 # O daemon Rust é opcional no modo local ([control_plane] enabled = false),
 # por isso Wants (soft dependency): o core sobe degradado e fail-closed se o
 # daemon estiver indisponível.

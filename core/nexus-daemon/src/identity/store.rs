@@ -2317,7 +2317,7 @@ mod tests {
     ) -> (Principal, Device) {
         let principal = store
             .create_principal(
-                &NewPrincipal::new("device", "Xiaomi", "family", max_autonomy)
+                &NewPrincipal::new("device", "Device", "family", max_autonomy)
                     .with_parent(parent.id.clone()),
                 NOW,
             )
@@ -2326,7 +2326,7 @@ mod tests {
             .register_device(
                 &principal.id,
                 "android",
-                Some("Xiaomi"),
+                Some("Device"),
                 Some("1.0"),
                 "fingerprint-1",
                 "{}",
@@ -2711,7 +2711,7 @@ mod tests {
         let wife = family_user(&store, "Wife");
         let principal = store
             .create_principal(
-                &NewPrincipal::new("device", "Xiaomi", "family", 2).with_parent(wife.id.clone()),
+                &NewPrincipal::new("device", "Device", "family", 2).with_parent(wife.id.clone()),
                 NOW,
             )
             .expect("device");
@@ -2719,7 +2719,7 @@ mod tests {
             .register_device(
                 &principal.id,
                 "android",
-                Some("Xiaomi"),
+                Some("Device"),
                 Some("1.0"),
                 "fingerprint",
                 r#"{"scopes":["tools.read"],"max_autonomy":1}"#,
@@ -3090,9 +3090,9 @@ mod tests {
             &"00".repeat(64),
             nonce,
             timestamp_ms,
-            "Moto G34",
+            "Device A",
             "android",
-            Some("Moto G34"),
+            Some("Device A"),
             Some("1.0"),
             &refresh_hash,
             NOW,
@@ -3111,9 +3111,9 @@ mod tests {
                 &hex::encode(signature.to_bytes()),
                 nonce,
                 timestamp_ms,
-                "Moto G34",
+                "Device A",
                 "android",
-                Some("Moto G34"),
+                Some("Device A"),
                 Some("1.0"),
                 &refresh_hash,
                 NOW,
@@ -3150,9 +3150,9 @@ mod tests {
             &hex::encode(signature.to_bytes()),
             nonce,
             timestamp_ms,
-            "Moto G34",
+            "Device A",
             "android",
-            Some("Moto G34"),
+            Some("Device A"),
             Some("1.0"),
             &hash('e'),
             NOW,

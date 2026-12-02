@@ -1213,9 +1213,9 @@ def test_real_daemon_pairing_proof_issues_device_key_and_refresh(rust_daemon):
             proof=proof,
             nonce=nonce,
             timestamp_ms=timestamp_ms,
-            display_name="Moto G34",
+            display_name="Device A",
             platform="android",
-            model="Moto G34",
+            model="Device A",
             app_version="1.0",
         )
         paired = result["paired"]

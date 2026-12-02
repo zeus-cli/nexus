@@ -1,4 +1,5 @@
 
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
@@ -35,7 +36,7 @@ async def test_read_denied_file(setup_sandbox):
     executor, _ = setup_sandbox
     # Attempt to read a file in the host's home directory
     # Bubblewrap should prevent this as the home dir isn't mounted
-    res = await executor.execute(["/usr/bin/cat", "/home/nexus/.bashrc"])
+    res = await executor.execute(["/usr/bin/cat", str(Path.home() / ".bashrc")])
     # Depending on bwrap, this might return a 'No such file or directory'
     assert res.exit_code != 0 or "No such file" in res.stderr
 

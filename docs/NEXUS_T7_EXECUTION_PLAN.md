@@ -12,7 +12,7 @@
 
 Ao final do T7:
 
-* o **Acer Nitro V15** é o host principal, com `nexus-daemon`, `nexus-core` e
+* o **servidor alvo** é o host principal, com `nexus-daemon`, `nexus-core` e
   `nexus-sentinel` supervisionados pelo systemd e subindo no boot;
 * GPU/Ollama operacionais, com o catálogo de modelos alinhado ao hardware;
 * acesso remoto apenas por rede privada criptografada, sem portas abertas na LAN;
@@ -40,12 +40,12 @@ formato de `docs/adr/`.
 | D3 | Diretório de dados | **Manter `data/` relativo ao repositório** no baseline; avaliar `/srv/nexus-data` após inventariar e testar disco dedicado | Migrar para disco separado imediatamente |
 | D4 | Ferramenta de backup | **restic** em disco externo ou destino de rede, com senha fora do checkout | borg / tar+SHA-256 em disco LUKS |
 | D5 | Caminho de instalação | Manter `%h/Documentos/nexus` (as units já assumem esse caminho) | Padronizar `/opt/nexus` (exige editar as 3 units) |
-| D6 | Orçamento de VRAM/modelos | **Um modelo por vez** (`OLLAMA_MAX_LOADED_MODELS=1`), contexto inicial 2048 até benchmark no Acer | Aumentar para 4096 tokens após medir memória e latência |
+| D6 | Orçamento de VRAM/modelos | **Um modelo por vez** (`OLLAMA_MAX_LOADED_MODELS=1`), contexto inicial 2048 até benchmark no host alvo | Aumentar para 4096 tokens após medir memória e latência |
 
-- [ ] **T7.0.1** Inventariar o host: CPU, GPU/VRAM, RAM, discos, versão do Linux
-  Mint/Ubuntu, driver NVIDIA disponível. O inventário do ambiente desta sessão
-  está registrado no runbook, mas é de um Dell Inspiron 15 3511 e não conta como
-  evidência do Acer Nitro V15.
+- [ ] **T7.0.1** Inventariar CPU, GPU/VRAM, RAM, discos, Linux e drivers do host.
+  O inventário do ambiente de desenvolvimento não substitui a validação do host
+  alvo. Detalhes identificáveis ficam fora do repositório; veja o
+  [runbook](runbooks/T7_VALIDATION.md).
 - [x] **T7.0.2** Definir D1–D6 e registrar no ADR 0022. As escolhas de caminho de
   dados e orçamento de contexto são conservadoras até o inventário do host alvo.
 - [ ] **T7.0.3** Confirmar que o host será dedicado (sem uso de desktop que
@@ -65,8 +65,9 @@ formato de `docs/adr/`.
 - [ ] **T7.1.3** Clonar o repo no caminho decidido (D5), criar `.venv`,
   `pip install -e .`, compilar em release:
   `core/nexus-daemon` e `core-rust` (sentinel).
-  **Preparação no Dell dev (2026-11-20):** pacote Python instalado em modo
-  editável; os dois binários Rust release compilados. Repetir e validar no Acer.
+  **Preparação no ambiente de desenvolvimento (2026-11-20):** pacote Python
+  instalado em modo editável; os dois binários Rust release compilados. Repetir
+  e validar no host alvo.
 - [ ] **T7.1.4** Criar `data/` e subdiretórios com `0700`; `data/secrets` com
   `0700`; gerar token inicial com `nexus token rotate`.
 - [ ] **T7.1.5** **Habilitar linger** para o usuário (`loginctl enable-linger
@@ -90,7 +91,7 @@ habilitado; token e diretórios privados com as permissões corretas.
 **Status no workspace (2026-11-20):** a unit `nexus-daemon`, a dependência
 soft do core, o shutdown gracioso e a cobertura de configuração/socket path
 estão presentes. A instalação, permissões reais e comportamento do systemd
-continuam pendentes no Acer Nitro V15.
+continuam pendentes no host alvo.
 
 - [x] **T7.2.1** Criar `systemd/nexus-daemon.service` (user unit) com:
   `WorkingDirectory=%h/Documentos/nexus`,
@@ -114,11 +115,11 @@ continuam pendentes no Acer Nitro V15.
   `tokio` com feature `full` já inclui `signal`; o build existe no workspace,
   mas a validação systemd ainda está pendente no host.
 - [ ] **T7.2.5** Validar permissões do socket (`0600`, dono `nexus`) e recusa de
-  conexão por outro UID (ex.: `sudo -u nobody`). No Dell, modo e proprietário
-  foram confirmados em 2026-11-22; a tentativa com outro UID e a validação no
-  Acer permanecem pendentes.
+  conexão por outro UID (ex.: `sudo -u nobody`). No ambiente de desenvolvimento,
+  modo e proprietário foram confirmados em 2026-11-22; a tentativa com outro UID
+  e a validação no host alvo permanecem pendentes.
 - [ ] **T7.2.6** `systemd-analyze --user verify` limpo para as três units. Verificado
-  no Dell em 2026-11-22; falta repetir no Acer Nitro V15.
+  no ambiente de desenvolvimento em 2026-11-22; falta repetir no host alvo.
 
 **Aceite:**
 `systemctl --user is-active` = `active` e `is-enabled` = `enabled` para
@@ -130,8 +131,8 @@ socket `0600`; outro UID recebe `permission denied`.
 
 ## 4. GPU e Ollama (T7.3)
 
-- [ ] **T7.3.1** Driver NVIDIA proprietário + CUDA instalados; `nvidia-smi`
-  funcional; Ollama usando GPU (`ollama ps` mostra a camada GPU).
+- [ ] **T7.3.1** Driver e runtime de aceleração compatíveis instalados; Ollama
+  usando GPU (`ollama ps` mostra a camada GPU).
 - [ ] **T7.3.2** Definir o catálogo do host (ex.: um 8B quantizado como principal
   e um 3B como fallback), puxar os modelos e alinhar `[[llm.providers]]` /
   `[[llm.chain]]` ao que está realmente instalado (TD-018).
@@ -223,7 +224,7 @@ sem gate; modo local permanece documentado como fallback explícito.
 ## 8. Documentação e encerramento (T7.7)
 
 - [x] **T7.7.1** Registrar no ADR 0022 as decisões baseline de host, rede, TLS,
-  backup e autoridade. Inventário e validação operacional do Acer continuam
+  backup e autoridade. Inventário e validação operacional do host alvo continuam
   pendentes no T7.0/T7.2–T7.6.
 - [ ] **T7.7.2** Runbook operacional: start/stop, rotação de token, restore,
   diagnóstico de daemon indisponível.

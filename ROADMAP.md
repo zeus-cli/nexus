@@ -13,9 +13,9 @@ runbook foram comprovados no host alvo.
 - **T6 concluído no código:** o daemon Rust pode ser autoridade final de
   execução; o modo é opt-in e está desativado em `config/nexus.toml`.
 - **T7 em andamento:** ADR 0022, units do daemon/backup e script baseline estão
-  no workspace. No Dell de desenvolvimento, core/daemon/sentinel estão ativos,
-  `/health` responde e `systemd-analyze --user verify` passou; o Acer Nitro V15
-  permanece como servidor alvo e ainda precisa de validação física.
+  no workspace. No ambiente de desenvolvimento, core/daemon/sentinel estão
+  ativos, `/health` responde e `systemd-analyze --user verify` passou; o host
+  alvo ainda precisa de validação operacional.
 - **T8 parcial:** catálogo, store Rust, IPC, CLI do owner e rotas locais owner-
   scoped estão no workspace. Pairing P-256, rotação de refresh com prova da
   chave, access token opaco com validação imediata e `/identity/self` passaram
@@ -30,11 +30,11 @@ runbook foram comprovados no host alvo.
 - [x] **T6 — Execution Gate autoritativo no Rust.** Persistir aprovações e
   execuções, produzir `CLAIMED → CONSUMED` pelo ciclo de execução e negar
   execução quando o daemon está indisponível. Entrega de código registrada em
-  2026-11-16; validação operacional no Acer pertence ao T7. **Depende de:** T5.
-- [ ] **T7 — Host principal e rede segura.** Provisionar o Acer Nitro V15,
+  2026-11-16; validação operacional no host alvo pertence ao T7. **Depende de:** T5.
+- [ ] **T7 — Host principal e rede segura.** Provisionar o servidor alvo,
   serviços systemd, GPU/Ollama, rede privada, firewall e backup baseline com
   restore comprovado. Units e script estão preparados; inventário,
-  configuração e validação no Acer continuam pendentes. **Depende de:** T6.
+  configuração e validação no host continuam pendentes. **Depende de:** T6.
   **Plano:** [`docs/NEXUS_T7_EXECUTION_PLAN.md`](docs/NEXUS_T7_EXECUTION_PLAN.md).
 - [ ] **T8 — Identidade e permissões.** T8.1–T8.4 implementados no workspace;
   pairing P-256, rotação PoP, anti-replay/reuse e access token com lookup no
@@ -62,7 +62,7 @@ runbook foram comprovados no host alvo.
 - [ ] **T14 — Orquestrador multi-LLM.** Registro de modelos e roteamento por
   tarefa, privacidade, capacidade, latência e custo; concorrência, fallback,
   streaming e métricas. **Depende de:** T9, T13.
-- [ ] **T15 — Malha distribuída de LLMs.** Agentes de nó POCO/Acer, manifests,
+- [ ] **T15 — Malha distribuída de LLMs.** Agentes de nós locais e remotos, manifests,
   health/resources, posicionamento, failover, implantação/quantização e backup
   por modelo. **Depende de:** T10, T14.
 - [ ] **T16 — Planejamento e execução v2.** Ferramentas de escrita, adapters,
@@ -71,8 +71,8 @@ runbook foram comprovados no host alvo.
 - [ ] **T17 — Multiagentes v2.** Identidade e escopos de agentes, dispatch
   remoto, coordenação por eventos, memória compartilhada escopada, revisão
   adversária e quotas. **Depende de:** T10, T14, T16.
-- [ ] **T18 — Clientes dos dispositivos.** PWA para Moto G34, interface Xiaomi
-  e cliente POCO, com chat, aprovações, notificações, fila offline e estado do
+- [ ] **T18 — Clientes dos dispositivos.** PWA e interfaces para clientes
+  móveis, com chat, aprovações, notificações, fila offline e estado do
   dispositivo. **Depende de:** T9, T10, T13.
 - [ ] **T19 — Backup e recuperação de desastre.** Snapshots de identidade e
   memória, manifests/pesos LLM, integridade, versionamento, backup externo
@@ -98,7 +98,8 @@ backup baseline no T7 e DR completo no T19.
 - [ ] **Nomes unificados:** remover nomes de logger/database `zeus` (TD-001,
   TD-010).
 - [ ] **Validação de implantação:** core/sentinel têm evidência histórica no
-  Dell de desenvolvimento; validar daemon, core e sentinel no Acer (T7).
+  ambiente de desenvolvimento; validar daemon, core e sentinel no host alvo
+  (T7).
 - [x] **Ambiente Python/Rust:** `pyproject.toml`, lockfile e toolchains do
   projeto existem para o ambiente Linux alvo.
 
@@ -149,8 +150,8 @@ backup baseline no T7 e DR completo no T19.
   e 3 testes de runtime do frontend. Inclui pairing/refresh P-256 integrado ao
   daemon real, rotação, anti-replay/reuse, lookup de access e migração do schema
   v2 para v3. `ruff`, `cargo fmt --check` e `git diff --check` passaram. A
-  validação dos serviços no Dell de desenvolvimento não substitui a validação
-  no Acer.
+  validação dos serviços no ambiente de desenvolvimento não substitui a
+  validação no host alvo.
 - A suíte valida o código no workspace, mas não cobre o aceite físico do T7,
   restore de backup, conexão IPC sob outro UID, cliente móvel real ou a
   autorização por dispositivo integrada a todas as rotas do gateway (T8/T9).

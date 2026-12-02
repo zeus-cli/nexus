@@ -1,122 +1,122 @@
-# NEXUS
+<div align="center">
+  <img src="share/icons/hicolor/scalable/apps/nexus.svg" width="96" alt="Ícone do NEXUS">
+  <h1>NEXUS</h1>
+  <p><strong>Cognição local, memória persistente e execução sob controle.</strong></p>
+  <p>Python · Rust · Linux · Local-first</p>
+  <p>
+    <a href="https://github.com/zeus-cli/nexus/actions/workflows/ci.yml">
+      <img src="https://github.com/zeus-cli/nexus/actions/workflows/ci.yml/badge.svg" alt="Estado do CI">
+    </a>
+  </p>
+  <p>
+    <a href="#comece-em-minutos">Comece em minutos</a> ·
+    <a href="#arquitetura">Arquitetura</a> ·
+    <a href="#segurança">Segurança</a> ·
+    <a href="#documentação">Documentação</a>
+  </p>
+</div>
 
-Plataforma cognitiva local-first para Linux, escrita em Python e Rust. O
-repositório reúne raciocínio e planejamento, memória persistente, modelos locais,
-agentes e execução de ferramentas governada por política e aprovação humana.
+---
 
-## Estado do projeto — 2026-11-20
+O NEXUS é uma plataforma cognitiva local-first para Linux. Ela reúne modelos de
+linguagem, planejamento, memória e agentes em um runtime que mantém a execução
+de ferramentas sujeita a políticas e aprovação humana.
 
-- O núcleo cognitivo, o Event Fabric, a memória híbrida, o Knowledge Graph, os
-  agentes, a simulação, a API local e o Web HUD estão implementados em diferentes
-  níveis de maturidade.
-- O T6 entrega o Execution Gate autoritativo no daemon Rust. O modo autoritativo
-  é opt-in e segue desativado por padrão em `config/nexus.toml`.
-- O T7 prepara o Acer Nitro V15 como servidor. O Dell Inspiron 15 3511 é a
-  estação de desenvolvimento; a implantação de serviços, rede, GPU/Ollama e
-  backup ainda precisa ser validada no Acer.
-- A fundação de identidade T8.1–T8.4 está no workspace. Pairing real dos
-  dispositivos, integração completa com o gate e clientes móveis ainda estão
-  pendentes.
-- O catálogo de automação atual tem sete ferramentas de diagnóstico somente
-  leitura. Ferramentas de escrita seguras são trabalho futuro.
+## O que o NEXUS oferece
 
-O resumo completo está em [`docs/README.md`](docs/README.md), o progresso em
-[`ROADMAP.md`](ROADMAP.md) e a topologia real em
-[`docs/NEXUS_MASTER_ARCHITECTURE.md`](docs/NEXUS_MASTER_ARCHITECTURE.md).
+| Capacidade | Descrição |
+|---|---|
+| **Cognição e agentes** | Interpretação de objetivos, planejamento, reflexão e coordenação de agentes. |
+| **Memória persistente** | SQLite, FTS5 e LanceDB para registros e busca híbrida. |
+| **Modelos de linguagem** | Roteamento entre provedores, com Ollama opcional para inferência local. |
+| **Execução governada** | Políticas, aprovações, sandbox e trilha de auditoria. |
+| **Interfaces locais** | CLI, TUI, API e Web HUD para acompanhar e operar o runtime. |
 
-## Arquitetura
+O projeto está em evolução: o catálogo de automação é limitado a diagnósticos
+somente leitura, e a integração completa de identidade e clientes remotos ainda
+está em desenvolvimento. Consulte o [roadmap](ROADMAP.md) para os limites e
+próximas entregas.
 
-O NEXUS mantém um runtime Python local para cognição e interfaces, com um daemon
-Rust para controle determinístico. SQLite é o armazenamento transacional
-principal; FTS5 e LanceDB sustentam a busca híbrida. O Ollama pode fornecer
-inferência local. O diagrama multi-dispositivo é o alvo de T7–T20, não uma
-implantação já validada.
+## Comece em minutos
 
-O API FastAPI/WebSocket aceita apenas endereços de loopback e usa um token local.
-O daemon Rust assume a autoridade final quando `[control_plane] enabled = true`;
-falhas nesse modo negam execução. O token único da API ainda não representa
-identidades separadas por pessoa ou dispositivo.
-
-Veja [`ARCHITECTURE.md`](ARCHITECTURE.md) para um resumo e a
-[arquitetura mestre](docs/NEXUS_MASTER_ARCHITECTURE.md) para detalhes por plano.
-
-## Requisitos e instalação local
-
-- Linux
-- Python 3.11 ou superior
-- Rust toolchain para compilar daemon e sentinel
-- `bubblewrap` para execução isolada de ferramentas
-- Ollama opcional para inferência local
+**Requisitos:** Linux, Python 3.11 ou superior e `bubblewrap` para execução
+isolada. A toolchain Rust é necessária para compilar o daemon e o sentinel;
+Ollama é opcional.
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -e .
+python -m pip install -e .
+
 python -m nexus_core status
-```
-
-Para iniciar a API local:
-
-```bash
 python -m nexus_core serve
 ```
 
-O token da API é criado em `data/secrets/api_token` quando necessário. Consulte
-[`SECURITY.md`](SECURITY.md) antes de habilitar execução de ferramentas ou
-provedores remotos.
+A API local escuta em `127.0.0.1:8765`. O token é criado em
+`data/secrets/api_token` quando necessário.
 
-## Comandos úteis
+### Comandos úteis
 
 ```bash
 python -m nexus_core --help
-python -m nexus_core status
 python -m nexus_core llm models
 python -m nexus_core task run --prompt "Analise os logs e sugira melhorias"
 ```
 
-O arquivo `config/nexus.toml` é um exemplo de configuração local. Confira quais
-tags estão instaladas no Ollama do host antes de usar a cadeia configurada. O
-provedor remoto de exemplo vem desabilitado e sem credenciais.
+`config/nexus.toml` é um exemplo de configuração local. Confira os modelos
+disponíveis antes de usar a cadeia configurada; o provedor remoto de exemplo
+vem desabilitado e sem credenciais.
 
-## Dados e segurança
+## Arquitetura
 
-- A API escuta em `127.0.0.1:8765`; não há TLS nem autenticação de dispositivo
-  para acesso remoto nesta etapa.
-- Aprovações são vinculadas à ação e consumidas antes da execução para impedir
-  replay. A execução passa pelo gate, política e trilha de auditoria.
-- O daemon usa IPC local por Unix Domain Socket. Não exponha esse socket pela
-  rede.
-- Provedores LLM remotos exigem HTTPS e `authorized = true`; a política de
-  egress considera os níveis `PUBLIC`, `PRIVATE` e `SECRET`.
-- O armazenamento padrão é local. Criptografia do Task Store é opcional e deve
-  ser configurada explicitamente.
+O runtime Python concentra cognição, memória, agentes e interfaces. O daemon
+Rust oferece controle determinístico e pode assumir a autoridade de execução
+quando `[control_plane] enabled = true`; essa opção permanece desativada por
+padrão. O sentinel Rust fornece telemetria por socket local.
 
-## Desenvolvimento e validação
+Veja a [arquitetura resumida](ARCHITECTURE.md) e a
+[arquitetura mestre](docs/NEXUS_MASTER_ARCHITECTURE.md) para os componentes,
+limites e planos futuros.
+
+## Segurança
+
+> [!IMPORTANT]
+> A API usa um token local e aceita apenas loopback. Não exponha a API ou o
+> socket do daemon à rede sem um desenho de autenticação e transporte revisado.
+
+- Ações passam por política, aprovações e registro de auditoria.
+- Provedores remotos exigem HTTPS e autorização explícita; o egress respeita os
+  níveis de privacidade configurados.
+- A criptografia do Task Store é opcional e precisa ser configurada
+  explicitamente.
+- Identidade e autenticação individuais para clientes remotos ainda não estão
+  completas.
+
+Leia [SECURITY.md](SECURITY.md) antes de habilitar ferramentas ou provedores
+remotos.
+
+## Desenvolvimento
+
+Para executar as principais verificações do CI, instale as dependências de teste e
+tenha Node.js 22 e a toolchain Rust disponíveis:
 
 ```bash
-pytest tests/
+python -m pip install pytest==9.2.0 pytest-asyncio==1.4.1.post1 ruff==0.17.4
+python -m pytest tests/ -q
+ruff check nexus_core tests --select E9,F63,F7,F82
 cargo test --manifest-path core/nexus-daemon/Cargo.toml
 cargo test --manifest-path core-rust/Cargo.toml
+node --test tests/web_frontend.test.cjs
 ```
-
-A execução completa da árvore atual (2026-11-28) registrou 569 testes Python,
-12 subtests, 139 testes Rust no daemon, 3 no sentinel e 3 no frontend. O
-baseline histórico do ADR 0021 (T6, 2026-11-16) permanece em 516 testes Python,
-12 subtests e 86 testes Rust no daemon. A repetição no host definitivo do T7
-(Acer) continua pendente. Consulte [`docs/README.md`](docs/README.md) para
-distinguir resultados históricos de validações atuais.
 
 ## Documentação
 
 | Documento | Conteúdo |
 |---|---|
-| [`docs/README.md`](docs/README.md) | Índice e estado resumido |
-| [`ROADMAP.md`](ROADMAP.md) | Entregas e dependências |
-| [`ARCHITECTURE.md`](ARCHITECTURE.md) | Arquitetura resumida |
-| [`docs/NEXUS_MASTER_ARCHITECTURE.md`](docs/NEXUS_MASTER_ARCHITECTURE.md) | Estado real por plano |
-| [`docs/NEXUS_ARCHITECTURE_DECISIONS.md`](docs/NEXUS_ARCHITECTURE_DECISIONS.md) | Índice de ADRs |
-| [`docs/NEXUS_TECHNICAL_DEBT.md`](docs/NEXUS_TECHNICAL_DEBT.md) | Dívida técnica detalhada |
-| [`docs/NEXUS_T7_EXECUTION_PLAN.md`](docs/NEXUS_T7_EXECUTION_PLAN.md) | Plano de host e rede |
-| [`docs/runbooks/T7_VALIDATION.md`](docs/runbooks/T7_VALIDATION.md) | Validação operacional do T7 no Acer |
-| [`docs/NEXUS_T8_IDENTITY_DESIGN.md`](docs/NEXUS_T8_IDENTITY_DESIGN.md) | Identidade e permissões |
-| [`SECURITY.md`](SECURITY.md) | Controles e riscos residuais |
+| [Índice da documentação](docs/README.md) | Onde encontrar guias, decisões e histórico |
+| [Roadmap](ROADMAP.md) | Entregas, dependências e estado do projeto |
+| [Arquitetura](ARCHITECTURE.md) | Componentes e fronteiras atuais |
+| [Decisões arquiteturais](docs/NEXUS_ARCHITECTURE_DECISIONS.md) | ADRs e decisões por etapa |
+| [Dívida técnica](docs/NEXUS_TECHNICAL_DEBT.md) | Limitações e próximas ações |
+| [Plano e runbook de implantação](docs/NEXUS_T7_EXECUTION_PLAN.md) | Preparação, operação e validação |
+| [Segurança](SECURITY.md) | Controles, riscos residuais e práticas de proteção |

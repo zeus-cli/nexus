@@ -1,6 +1,6 @@
 [Unit]
 Description=NEXUS — backup baseline criptografado (restic)
-Documentation=file:///home/nexus/Documentos/nexus/docs/NEXUS_T7_EXECUTION_PLAN.md
+Documentation=file://%h/Documentos/nexus/docs/NEXUS_T7_EXECUTION_PLAN.md
 
 [Service]
 Type=oneshot

@@ -12,7 +12,7 @@ ruff/compileall/node-check/diff-check clean.
 
 - O bootstrap integra o Execution Gate ao caminho local. O daemon Rust oferece
   autoridade final opt-in; `control_plane.enabled` permanece `false` por
-  padrão e a operação no Acer Nitro V15 ainda não foi validada.
+  padrão e a operação no host alvo ainda não foi validada.
 - T8.1–T8.4 implementam o catálogo de escopos, store Rust, IPC e administração
   local do owner. Pairing e aplicação dos escopos a cada pedido ainda estão
   pendentes.

@@ -16,8 +16,8 @@ Os registros recentes acompanham as entregas por etapa:
   policy/aprovação no Rust.
 - **T6 (ADR 0021):** autoridade final de execução no daemon, persistência e
   fail-closed, opt-in.
-- **T7 (ADR 0022):** decisões baseline de host, rede e backup; validação no Acer
-  Nitro V15 pendente.
+- **T7 (ADR 0022):** decisões baseline de host, rede e backup; validação no host
+  alvo pendente.
 - **T8 (ADR 0023):** catálogo de identidade e escopos, com integração gradual.
 
 ---

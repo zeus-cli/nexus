@@ -20,11 +20,11 @@ Registro de dívida técnica conhecida, com prioridade, estado e próxima ação
 
 ## TD-002 — Systemd units (P0) — PARCIAL (2026-11-20)
 
-**Descrição:** `nexus-core` e `nexus-sentinel` foram ativados no ambiente de desenvolvimento em uma validação anterior. As units do daemon e backup agora também existem no workspace. O Acer Nitro V15 ainda não foi provisionado/validado.
+**Descrição:** `nexus-core` e `nexus-sentinel` foram ativados no ambiente de desenvolvimento em uma validação anterior. As units do daemon e backup agora também existem no workspace. O host alvo ainda não foi provisionado/validado.
 
-**Estado:** a evidência anterior de `active`/`enabled` é histórica e não comprova o servidor Acer. O T7 inclui a instalação, linger, boot e validação das três units no host alvo.
+**Estado:** a evidência anterior de `active`/`enabled` é histórica e não comprova o servidor alvo. O T7 inclui a instalação, linger, boot e validação das três units no host alvo.
 
-**Próxima ação:** completar T7.2 e validar `systemd-analyze --user verify`, reinício automático e shutdown gracioso no Acer.
+**Próxima ação:** completar T7.2 e validar `systemd-analyze --user verify`, reinício automático e shutdown gracioso no host alvo.
 
 ---
 
@@ -60,9 +60,9 @@ Registro de dívida técnica conhecida, com prioridade, estado e próxima ação
 
 ## TD-006 — Hardware limitado para modelos locais (P4) — PARCIAL
 
-**Descrição:** A estação Dell de desenvolvimento (Core i3-1115G4, 11 GiB RAM, Intel UHD) não comporta confortavelmente modelos grandes localmente. A capacidade do Acer Nitro V15 ainda precisa de inventário e benchmark.
+**Descrição:** O ambiente de desenvolvimento não comporta confortavelmente modelos grandes localmente. A capacidade do host alvo ainda precisa de benchmark.
 
-**Mitigação registrada em 2026-11-12:** a configuração foi alinhada aos tags `nexusorbe-llama3.1:latest` (8B) e `nexusorbe-llama3.2:latest` (3B). A disponibilidade desses modelos precisa ser conferida no Acer antes de fechar o T7.
+**Mitigação registrada em 2026-11-12:** a configuração foi alinhada aos tags `nexusorbe-llama3.1:latest` (8B) e `nexusorbe-llama3.2:latest` (3B). A disponibilidade desses modelos precisa ser conferida no host alvo antes de fechar o T7.
 
 **Próxima ação:** benchmarkar em host com GPU/RAM maior; manter fallback leve local para indisponibilidade de LLM.
 
@@ -146,7 +146,7 @@ supervisionados, emissão de `system.stopped` e saída com código 0. O modo
 (SIGTERM → exit 0 → `system.stopped` no event store) e `cargo test` com 86
 testes.
 
-**Próxima ação:** validar `systemctl --user stop nexus-daemon` no Acer e manter
+**Próxima ação:** validar `systemctl --user stop nexus-daemon` no host alvo e manter
 `TimeoutStopSec` compatível com o shutdown.
 
 ---
@@ -165,7 +165,7 @@ testes.
 
 | Prioridade | Itens |
 |------------|-------|
-| P0 | TD-001, TD-010 (abertos); TD-002 (parcial, Acer pendente) |
+| P0 | TD-001, TD-010 (abertos); TD-002 (parcial, validação do host pendente) |
 | P1 | TD-007 (aceito), TD-008 (resolvido), TD-012, TD-014, TD-020 (resolvido), TD-022 (resolvido) |
 | P2 | TD-003 (resolvido), TD-005, TD-009, TD-013 (resolvido), TD-017 (resolvido), TD-019 (resolvido), TD-021 (parcial) |
 | P3 | TD-004, TD-023 |

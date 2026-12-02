@@ -1,6 +1,6 @@
 [Unit]
 Description=NEXUS — timer diário do backup baseline
-Documentation=file:///home/nexus/Documentos/nexus/docs/NEXUS_T7_EXECUTION_PLAN.md
+Documentation=file://%h/Documentos/nexus/docs/NEXUS_T7_EXECUTION_PLAN.md
 
 [Timer]
 OnCalendar=*-*-* 03:30:00

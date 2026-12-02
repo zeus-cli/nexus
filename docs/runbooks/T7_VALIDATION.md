@@ -2,7 +2,7 @@
 
 **Versão:** 1.1
 **Atualizado:** 2026-11-20
-**Host alvo:** Acer Nitro V15 (`nexus` como usuário de serviço)
+**Host alvo:** servidor principal (`nexus` como usuário de serviço)
 **Plano:** `docs/NEXUS_T7_EXECUTION_PLAN.md`
 
 Este runbook executa e comprova o T7 no host real. Cada fase tem comandos,
@@ -21,34 +21,24 @@ Registre no início:
 
 ```bash
 date -Is
-hostnamectl --static
 git rev-parse HEAD
 ```
 
 | Evidência | Valor |
 |---|---|
 | Data/hora | |
-| Hostname | |
 | Commit | |
 
-### Inventário preliminar desta sessão — 2026-11-20
+### Inventário e evidências
 
-Este levantamento foi feito na estação Dell de desenvolvimento e **não** é
-evidência do Acer Nitro V15, que continua sendo o servidor alvo. A tarefa
-T7.0.1 permanece aberta até o inventário ser repetido no Acer.
+O inventário do ambiente de desenvolvimento não substitui a validação do host
+alvo. A tarefa T7.0.1 permanece aberta até o inventário ser repetido no host.
+Detalhes que identifiquem equipamentos, contas ou instalações e as saídas
+completas devem permanecer em local privado, fora do repositório.
 
-| Item | Ambiente desta sessão |
-|---|---|
-| Equipamento | Dell Inspiron 15 3511 |
-| Sistema | Linux Mint 22.3, kernel 7.0.0-43-generic |
-| CPU | Intel Core i3-1115G4, 2 núcleos / 4 threads |
-| Memória | 11 GiB RAM; swap de 2 GiB |
-| GPU | Intel UHD Graphics G4; sem dispositivo NVIDIA listado |
-| Disco | NVMe único de 238,5 GB; sem volume de dados separado identificado |
-
-Não instalar dependências, configurar firewall/rede nem ativar serviços neste
-ambiente como substituto do host alvo. As fases seguintes devem registrar a
-saída observada no Acer Nitro V15.
+Não instalar dependências, configurar firewall/rede nem ativar serviços no
+ambiente de desenvolvimento como substituto do host alvo. As fases seguintes
+devem registrar a validação do servidor alvo.
 
 ---
 
@@ -61,14 +51,15 @@ lscpu | sed -n '1,25p'
 free -h
 lsblk -f
 df -h / /home /mnt
-nvidia-smi || echo "driver NVIDIA ausente"
+lspci -k | grep -A 3 -Ei 'vga|3d|display' || echo "acelerador PCI não identificado"
 ```
 
 - [ ] GPU/VRAM identificadas e compatíveis com o modelo escolhido (D6).
 - [ ] Disco de dados e disco de backup identificados (D3).
 - [ ] Host dedicado ou limites de recurso definidos.
 
-**Evidência:** colar a saída resumida (CPU, RAM, GPU, discos).
+**Evidência:** guardar o inventário e as saídas detalhadas em local privado;
+registrar aqui apenas a conclusão e o commit validado.
 
 ---
 
@@ -185,7 +176,7 @@ systemctl --user is-active nexus-daemon.service   # esperado: active
 ## Fase E — GPU, Ollama e catálogo de modelos
 
 ```bash
-nvidia-smi
+lspci -k | grep -A 3 -Ei 'vga|3d|display' || echo "acelerador PCI não identificado"
 ollama --version
 systemctl status ollama --no-pager
 ollama list
@@ -214,7 +205,8 @@ sudo systemctl restart ollama
 - [ ] Completion local responde; latência registrada.
 - [ ] Ollama escuta apenas em `127.0.0.1:11434`.
 
-**Evidência:** `nvidia-smi`, `ollama ps`, tempo da completion.
+**Evidência:** diagnóstico do driver, `ollama ps` e tempo da completion;
+guardar saídas que identifiquem o equipamento em local privado.
 
 ---
 
@@ -236,12 +228,12 @@ sudo ufw status verbose
 ss -lntp | grep -E ':(8765|11434)\b'
 ```
 
-De outro dispositivo da LAN:
+De outro dispositivo da LAN, substitua `IP_LAN_DO_SERVIDOR` pelo endereço do servidor:
 
 ```bash
-nmap -Pn -p 8765,11434 <IP_LAN_DO_ACER>
+nmap -Pn -p 8765,11434 IP_LAN_DO_SERVIDOR
 # esperado: closed/filtered
-# sem nmap: nc -zv <IP_LAN_DO_ACER> 8765 ; nc -zv <IP_LAN_DO_ACER> 11434
+# sem nmap: nc -zv IP_LAN_DO_SERVIDOR 8765 ; nc -zv IP_LAN_DO_SERVIDOR 11434
 ```
 
 - [ ] Acesso administrativo funciona pela tailnet.
@@ -463,7 +455,7 @@ journalctl --user -u nexus-core -p warning --since "24 hours ago"
 | Unit falha no boot | `systemd-analyze --user verify`; conferir `Linger=yes` e caminhos `%h/Documentos/nexus` |
 | Backup quebrado | `journalctl --user -u nexus-backup.service`; rodar `scripts/backup-baseline.sh` manualmente |
 | Perda de dados | parar os três serviços; restaurar snapshot restic em `data/`; validar `integrity_check`; subir na ordem daemon → core → sentinel |
-| GPU/driver instável | `nvidia-smi`; reverter driver; Ollama em CPU como fallback temporário |
+| GPU/driver instável | consultar o diagnóstico do driver; reverter driver; Ollama em CPU como fallback temporário |
 
 ---
 

@@ -324,7 +324,7 @@ class IdentityApiTest(ApiTestCase):
                 "proof": "34" * 64,
                 "nonce": "nonce_1234567890abcdef",
                 "timestamp_ms": 1_800_000_000_000,
-                "display_name": "Moto G34",
+                "display_name": "Device A",
                 "platform": "android",
             },
         )
@@ -346,7 +346,7 @@ class IdentityApiTest(ApiTestCase):
                 "proof": "34" * 64,
                 "nonce": "nonce_1234567890abcdef",
                 "timestamp_ms": 1_800_000_000_000,
-                "display_name": "Moto G34",
+                "display_name": "Device A",
                 "platform": "android",
             },
         )
@@ -367,7 +367,7 @@ class IdentityApiTest(ApiTestCase):
                 "proof": "34" * 64,
                 "nonce": "nonce_1234567890abcdef",
                 "timestamp_ms": 1_800_000_000_000,
-                "display_name": "Moto G34",
+                "display_name": "Device A",
                 "platform": "android",
             },
         )

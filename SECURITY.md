@@ -7,7 +7,7 @@
 O bootstrap injeta o `ExecutionGate` no `AutomationEngine` no modo local. O
 daemon Rust pode assumir política, aprovação e consumo quando
 `[control_plane] enabled = true`; esse modo está desativado por padrão e ainda
-aguarda validação operacional no Acer Nitro V15. Identidade por pessoa e
+aguarda validação operacional no host alvo. Identidade por pessoa e
 dispositivo está em implementação no T8; a API atual continua usando um token
 local único e não aceita clientes móveis autenticados individualmente.
 
@@ -83,3 +83,12 @@ APPROVED -> CLAIMED -> CONSUMED (STARTING) -> COMPLETED/FAILED
 - **Identidade multi-dispositivo:** não há pairing nem autorização HTTP por
   principal/device. Não exponha a API para a LAN ou para a tailnet até o gateway
   do T9 estar implementado e revisado.
+
+## Higiene do repositório
+
+- Não versione credenciais, tokens, backups, logs, inventários identificáveis
+  de equipamentos ou detalhes privados de implantação. Use exemplos fictícios
+  e mantenha evidências operacionais em local privado.
+- `.gitignore` não protege arquivos já rastreados nem remove dados do histórico.
+  Se uma credencial for exposta, revogue-a ou rotacione-a e avalie a limpeza
+  coordenada do histórico.

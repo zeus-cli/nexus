@@ -10,7 +10,7 @@ opaco de 15 minutos com validação e recálculo de escopos já estão ligados �
 local, IPC e Control Plane. Integração geral do device ao Execution Gate,
 T8.6–T8.7 e validação de restore continuam pendentes. T8.8 tem rotas locais
 owner-scoped e `/identity/self`; o painel ainda falta. O Control Plane continua
-opt-in e a validação do host Acer está pendente.
+opt-in e a validação do host alvo está pendente.
 
 ---
 
@@ -26,7 +26,7 @@ O que existe hoje:
 | Execution Gate | `_verify_identity` usa set fixo + prefixo `agent-*` | `_validate_capability` retorna `True` sempre |
 | Agentes | `AgentManifest` declara `tool_access` e `memory_scope` | Não há vínculo com um principal nem interseção aplicada |
 | Aprovações | `decided_by` é texto livre | Não há identidade verificada por trás da decisão |
-| Dispositivos | Store, schema e IPC de identidade existem | POCO, Xiaomi e Moto ainda não têm pairing completo, credenciais de cliente ou revogação operacional |
+| Dispositivos | Store, schema e IPC de identidade existem | Clientes ainda não têm pairing completo, credenciais ou revogação operacional |
 
 O T8 fecha esse gap: **quem** é o solicitante, **o que** ele pode fazer, **em qual**
 dispositivo, e **como** isso é revogado.
@@ -39,8 +39,7 @@ dispositivo, e **como** isso é revogado.
 
 1. Um registro único de principals (usuário, dispositivo, agente, serviço) com
    papéis, escopos e estado de ciclo de vida.
-2. Pairing seguro dos três dispositivos do diagrama (POCO, Xiaomi, Moto G34),
-   com chave por dispositivo e revogação imediata.
+2. Pairing seguro dos clientes, com chave por dispositivo e revogação imediata.
 3. Autorização determinística no Control Plane (Rust), integrada ao Execution
    Gate e às aprovações do T6.
 4. Identidade de agente derivada do principal pai, sem escalada de privilégio.
@@ -64,7 +63,7 @@ dispositivo, e **como** isso é revogado.
 | D3 | Banco | Tabelas de identidade no **control-plane DB** (`data/databases/nexus_approvals.db`) | Um único store transacional Rust; backup já cobre o arquivo |
 | D4 | Chave do dispositivo | **ECDSA P-256** (WebCrypto) | Funciona em PWA/Android/iOS; Ed25519 fica opcional para agentes |
 | D5 | Autonomia | `min(máquina, principal, dispositivo, tarefa/agente)` | Mantém o teto global e adiciona limites por identidade |
-| D6 | Unidade de device | **um principal por (usuário, hardware)** | Xiaomi compartilhado não pode dar o papel de um usuário ao outro |
+| D6 | Unidade de device | **um principal por (usuário, hardware)** | Um dispositivo compartilhado não pode dar o papel de um usuário ao outro |
 | D7 | Pairing | QR com segredo de 256 bits + código de 8 dígitos, TTL 5 min, 5 tentativas | QR é o caminho normal; código é fallback controlado |
 | D8 | Recuperação do owner | CLI local via UID (com daemon parado, se necessário) | Evita lockout; exige acesso físico e gera evento de auditoria |
 
@@ -534,7 +533,7 @@ eventos e botão de revogação. A CLI ganha:
 nexus identity init
 nexus identity status
 nexus identity list
-nexus identity pair --role family --label "Xiaomi"
+nexus identity pair --role family --label "Cliente de exemplo"
 nexus identity revoke <principal_id>
 nexus identity devices
 nexus identity audit --limit 50
@@ -553,7 +552,7 @@ nexus identity audit --limit 50
 | Escalada por grant | admin malicioso/erro | grant ⊆ role, validação no store, auditoria |
 | Escalada por agente | manifesto amplo | interseção com o pai, sem aprovação, TTL de tarefa |
 | Device revogado offline | token em cache | access 15 min + invalidação por evento no gateway |
-| Xiaomi compartilhado | um device, duas pessoas | um principal por (usuário, hardware); troca de sessão explícita |
+| Dispositivo compartilhado | um device, duas pessoas | um principal por (usuário, hardware); troca de sessão explícita |
 | Mesmo UID malicioso | processo local | permanece no trust boundary; mitigação é usuário dedicado (T7) e gateway/TLS (T9) |
 | Prompt injection pedindo ferramenta | LLM | gate + escopo + risco; LLM nunca autoriza |
 | Banco adulterado | acesso ao SQLite | hash de token, sem segredo em claro; integridade/backup |
@@ -622,8 +621,7 @@ autonomia global). Dados de identidade permanecem no banco para reativação.
 
 ## 17. Critérios de saída do T8
 
-- [ ] Owner + POCO, Xiaomi e Moto G34 pareados + 1 agente operando com escopos
-  corretos.
+- [ ] Owner, clientes pareados e 1 agente operando com escopos corretos.
 - [ ] Pairing, refresh, revogação e reuse cobertos por testes negativos.
 - [ ] Execution Gate nega principal/device revogado e escopo ausente.
 - [ ] Aprovação registra principal e device; agente não aprova.

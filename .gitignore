@@ -8,7 +8,10 @@ venv/
 .venv/
 env/
 ENV/
-.env
+*.env
+.env.*
+!.env.example
+!.env.*.example
 .venv.pth
 
 # --- Instalação/empacotamento ---
@@ -38,8 +41,12 @@ CACHEDIR.TAG
 config/backup.env
 data/databases/
 data/cache/
+data/events/*
+!data/events/.gitkeep
 data/logs/
 data/backups/
+data/memory/*
+!data/memory/.gitkeep
 data/vectors/
 data/secrets/
 data/tasks/
@@ -47,8 +54,15 @@ data/run/
 *.db
 *.db-wal
 *.db-shm
+*.db-journal
 *.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal
 *.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.sqlite3-journal
 
 # --- IDE / Editor ---
 .idea/

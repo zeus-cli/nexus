@@ -11,7 +11,7 @@
 - **Implementação:** T8.1–T8.4 concluídos (catálogo, validador, migração
   versionada, `IdentityStore`, IPC de identidade e bootstrap/CLI do owner);
   T8.5–T8.9 permanecem planejados. O ADR 0022 registra decisões baseline do
-  T7; a validação operacional no Acer Nitro V15 ainda está pendente.
+  T7; a validação operacional no host alvo ainda está pendente.
 
 ---
 
@@ -27,8 +27,7 @@ continua fragmentada:
   prefixo `agent-*`;
 - `_validate_capability` sempre retorna `True`;
 - `decided_by` de uma aprovação é texto livre;
-- os três dispositivos do diagrama (POCO, Xiaomi e Moto G34) não têm
-  enrollment, papel nem revogação.
+- os clientes do diagrama não têm enrollment, papel nem revogação.
 
 Sem identidade, não é possível cumprir os critérios de T9 (gateway), T10
 (Event Fabric multi-device) e T11/T12 (namespaces de memória e dados). O T8
@@ -136,8 +135,8 @@ determinísticos, sem depender de LLM.
   do T7/T19 passa a cobrir principals, devices e credenciais.
 - O Python mantém um validador do catálogo para falhar cedo, mas não é
   autoridade de identidade.
-- Um dispositivo compartilhado (por exemplo, o Xiaomi) não herda o papel de
-  outro usuário: cada par (usuário, hardware) é um principal próprio.
+- Um dispositivo compartilhado não herda o papel de outro usuário: cada par
+  (usuário, hardware) é um principal próprio.
 
 ---
 

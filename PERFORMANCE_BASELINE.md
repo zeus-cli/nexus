@@ -5,11 +5,9 @@
 
 ## Ambiente medido
 
-As medições registradas foram feitas no ambiente Intel de baixo consumo com
-aproximadamente 12 GB de RAM, correspondente à estação de desenvolvimento Dell
-Inspiron 15 3511. Elas não representam o Acer Nitro V15, que continua sendo o
-servidor alvo e ainda não foi benchmarkado. Nenhuma medição nova foi feita nesta
-revisão editorial.
+As medições registradas foram feitas no ambiente de desenvolvimento. Elas não
+representam o servidor alvo, que ainda não foi benchmarkado nesta revisão.
+Nenhuma medição nova foi feita nesta revisão editorial.
 
 ## Baseline histórico
 

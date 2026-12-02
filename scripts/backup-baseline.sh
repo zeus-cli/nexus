@@ -11,7 +11,7 @@
 #
 # Configuração (config/backup.env, não versionado — veja backup.env.example):
 #   NEXUS_BACKUP_REPO=/mnt/nexus-backup/restic
-#   NEXUS_BACKUP_PASSWORD_FILE=/home/nexus/.config/nexus/restic-password
+#   NEXUS_BACKUP_PASSWORD_FILE="$HOME/.config/nexus/restic-password"
 #   NEXUS_BACKUP_KEEP_DAILY=7
 #   NEXUS_BACKUP_KEEP_WEEKLY=4
 

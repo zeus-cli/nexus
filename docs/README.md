@@ -18,8 +18,8 @@ antigos registram o que era verdadeiro na data indicada neles.
 
 | Documento | Para que serve |
 |---|---|
-| [`NEXUS_T7_EXECUTION_PLAN.md`](NEXUS_T7_EXECUTION_PLAN.md) | Tarefas para preparar o Acer Nitro V15 como servidor |
-| [`runbooks/T7_VALIDATION.md`](runbooks/T7_VALIDATION.md) | Comandos e evidências para validar o T7 no Acer |
+| [`NEXUS_T7_EXECUTION_PLAN.md`](NEXUS_T7_EXECUTION_PLAN.md) | Tarefas para preparar o servidor alvo |
+| [`runbooks/T7_VALIDATION.md`](runbooks/T7_VALIDATION.md) | Comandos e evidências para validar o T7 no host alvo |
 | [`NEXUS_T8_IDENTITY_DESIGN.md`](NEXUS_T8_IDENTITY_DESIGN.md) | Design e plano de entrega de identidade e permissões |
 | [`../SECURITY.md`](../SECURITY.md) | Controles e limites de segurança do runtime |
 
@@ -29,7 +29,7 @@ antigos registram o que era verdadeiro na data indicada neles.
 |---|---|
 | [`../ARCHITECTURE.md`](../ARCHITECTURE.md) | Resumo curto da arquitetura atual |
 | [`../TECHNICAL_DEBT.md`](../TECHNICAL_DEBT.md) | Resumo da dívida técnica e link para o registro detalhado |
-| [`../PERFORMANCE_BASELINE.md`](../PERFORMANCE_BASELINE.md) | Medições históricas; não representa o Acer Nitro V15 |
+| [`../PERFORMANCE_BASELINE.md`](../PERFORMANCE_BASELINE.md) | Medições históricas do ambiente de desenvolvimento |
 | [`../SECURITY_REVIEW.md`](../SECURITY_REVIEW.md) | Revisão histórica e estado pós-T6 |
 | [`../PROJECT_AUDIT.md`](../PROJECT_AUDIT.md) | Auditoria histórica com atualização de estado atual |
 | [`../RELEASE_AUDIT.md`](../RELEASE_AUDIT.md) | Auditoria da entrega de 2026-11-12; não é aprovação da revisão atual |
@@ -47,9 +47,8 @@ mais recente para saber a que revisão cada número se refere.
   simulação têm implementação no repositório.
 - O T6 implementa a autoridade de execução no daemon Rust, mas
   `control_plane.enabled` permanece `false` por padrão.
-- O T7 está em andamento. O Dell Inspiron é a estação de desenvolvimento; o
-  Acer Nitro V15 continua sendo o servidor alvo. Instalação, rede, GPU/Ollama e
-  restore do backup ainda precisam de validação no Acer.
+- O T7 está em andamento. Instalação, rede, GPU/Ollama e restore do backup
+  ainda precisam de validação no host alvo.
 - A fundação T8.1–T8.4 está no repositório. Pairing dos dispositivos,
   integração da identidade ao gate e clientes do diagrama continuam pendentes.
 - Gateway multi-dispositivo, mesh de LLMs, DR completo, voz e robótica são
