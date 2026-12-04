@@ -1,7 +1,7 @@
 # NEXUS T7 — Runbook de Validação no Host
 
 **Versão:** 1.1
-**Atualizado:** 2026-11-20
+**Atualizado:** 2026-12-03
 **Host alvo:** servidor principal (`nexus` como usuário de serviço)
 **Plano:** `docs/NEXUS_T7_EXECUTION_PLAN.md`
 
@@ -26,13 +26,12 @@ git rev-parse HEAD
 
 | Evidência | Valor |
 |---|---|
-| Data/hora | |
-| Commit | |
+| Data/hora | 2026-12-03 (validação parcial) |
+| Commit | `0b77ce7` (checkout com alterações locais preservadas) |
 
 ### Inventário e evidências
 
-O inventário do ambiente de desenvolvimento não substitui a validação do host
-alvo. A tarefa T7.0.1 permanece aberta até o inventário ser repetido no host.
+Os inventários do ambiente de desenvolvimento e do host alvo foram realizados.
 Detalhes que identifiquem equipamentos, contas ou instalações e as saídas
 completas devem permanecer em local privado, fora do repositório.
 
@@ -88,6 +87,17 @@ ls -l core/nexus-daemon/target/release/nexus-daemon \
 
 **Evidência:** versões de Python/Rust/restic e caminho dos binários.
 
+**Suíte isolada — 2026-12-03:** na revisão `0b77ce7`,
+`.venv/bin/python -m pytest tests/ -q -o cache_dir=/tmp/pytest-cache` resultou
+em 568 testes aprovados, 1 falha e 12 subtests aprovados. A execução usou rede
+isolada, raiz somente leitura e `/tmp` e `data/` temporários. O
+`test_hybrid_search` antigo exigia um modelo de embeddings ausente do cache
+isolado. Em medição separada, a importação da biblioteca levou 6,32 s, acima
+do limite de carregamento de 5 s. O teste corrigido de `18b869c`, com vetores
+determinísticos, passou separadamente contra o código instalado, sem alterar o
+checkout do servidor. Isso não substitui a atualização da implantação nem uma
+suíte completa verde.
+
 ---
 
 ## Fase C — Units, linger e boot
@@ -111,20 +121,24 @@ loginctl show-user "$USER" -p Linger    # esperado: Linger=yes
 systemctl --user enable --now nexus-daemon.service
 systemctl --user enable --now nexus-core.service
 systemctl --user enable --now nexus-sentinel.service
-systemctl --user enable --now nexus-backup.timer
+# Habilite o timer de backup somente após a configuração e verificação da Fase G.
 
 systemctl --user list-units 'nexus*' --all
 systemctl --user is-active nexus-daemon nexus-core nexus-sentinel
 systemctl --user is-enabled nexus-daemon nexus-core nexus-sentinel
 ```
 
-- [ ] Três serviços `active` e `enabled`.
-- [ ] `Linger=yes`.
-- [ ] `systemd-analyze --user verify` sem erros.
-- [ ] Após `sudo reboot`, os três voltam sozinhos e
+- [x] Três serviços `active` e `enabled`.
+- [x] `Linger=yes`.
+- [x] `systemd-analyze --user verify` sem erros.
+- [x] Após o reinício completo do host, os três voltam sozinhos e
   `$NEXUS_PY -m nexus_core status` responde.
 
-**Evidência:** saída de `is-active`/`is-enabled` antes e depois do reboot.
+**Evidência — 2026-12-03:** após o reboot completo, a tarefa de inicialização
+do host iniciou o ambiente automaticamente; daemon e sentinel já estavam ativos
+antes do login do usuário de serviço. Os três serviços estavam `active` e
+`enabled`, `Linger=yes`, a verificação das cinco units passou e
+`nexus_core status` reportou `ok`.
 
 ---
 
@@ -163,13 +177,18 @@ sleep 6
 systemctl --user is-active nexus-daemon.service   # esperado: active
 ```
 
-- [ ] Socket `0600`, dono `nexus`.
+- [x] Socket `0600`, dono `nexus`.
 - [ ] `stop` produz `system.stopped` e sai com código 0.
-- [ ] `SIGKILL` faz o systemd reiniciar o daemon.
-- [ ] Outro UID não conecta (a recusa por `SO_PEERCRED` é coberta por
+- [x] `SIGKILL` faz o systemd reiniciar o daemon.
+- [x] Outro UID não conecta (a recusa por `SO_PEERCRED` é coberta por
   `cargo test ipc::server::tests::peer_uid_mismatch_is_rejected_before_handshake`).
 
-**Evidência:** `stat`, últimas linhas do journal e lista de eventos.
+**Evidência — 2026-12-03:** `stat` confirmou `0600` e o proprietário; outro UID
+teve a conexão negada pela permissão do socket, sem testar isoladamente o
+`SO_PEERCRED`. Após `kill -KILL` no PID do daemon, o systemd o reiniciou e
+`PRAGMA integrity_check` retornou `ok` nos bancos de aprovações, eventos e
+eventos do daemon. Um `SIGTERM` direto ao PID registrou `system.stopped` e
+saída 0; `systemctl --user stop` ainda não foi executado.
 
 ---
 
@@ -212,6 +231,10 @@ guardar saídas que identifiquem o equipamento em local privado.
 
 ## Fase F — Rede privada, TLS e firewall
 
+Em 2026-12-03, o acesso por túnel SSH na LAN foi validado. Os critérios de
+tailnet abaixo não foram verificados; o plano e o ADR precisam ser alinhados
+à implantação antes do aceite.
+
 ```bash
 # Tailscale (ou WireGuard, conforme ADR 0022)
 sudo tailscale up --ssh
@@ -247,6 +270,9 @@ nmap -Pn -p 8765,11434 IP_LAN_DO_SERVIDOR
 
 ## Fase G — Backup baseline e restore drill
 
+Em 2026-12-03, o host ainda não tinha destino externo configurado e o timer
+estava inativo. Não habilite o timer antes de configurar e verificar o backup.
+
 ### G.1 Configurar o repositório
 
 Monte o disco externo (de preferência LUKS) em `/mnt/nexus-backup` antes de
@@ -255,17 +281,18 @@ continuar; o repositório **não** deve ficar em `/home` por causa do
 
 ```bash
 sudo mkdir -p /mnt/nexus-backup
-sudo chown "$USER":"$USER" /mnt/nexus-backup
+mountpoint -q /mnt/nexus-backup && sudo chown "$USER":"$USER" /mnt/nexus-backup
 
 install -d -m 700 "$HOME/.config/nexus"
-openssl rand -base64 32 > "$HOME/.config/nexus/restic-password"
-chmod 600 "$HOME/.config/nexus/restic-password"
+if [[ ! -f "$HOME/.config/nexus/restic-password" ]]; then
+  (umask 077; openssl rand -base64 32 > "$HOME/.config/nexus/restic-password")
+fi
 
-cp config/backup.env.example config/backup.env
+cp -n config/backup.env.example config/backup.env
 chmod 600 config/backup.env
 # editar NEXUS_BACKUP_REPO e NEXUS_BACKUP_PASSWORD_FILE
 
-scripts/backup-baseline.sh
+mountpoint -q /mnt/nexus-backup && scripts/backup-baseline.sh
 ```
 
 Verificação:
@@ -278,9 +305,23 @@ restic snapshots
 restic check
 ```
 
+Após o backup manual e o `restic check` limpo, teste o serviço:
+
+```bash
+systemctl --user start nexus-backup.service
+systemctl --user show nexus-backup.service -p Result -p ExecMainStatus
+journalctl --user -u nexus-backup.service -n 50 --no-pager
+```
+
+Se o serviço terminou sem erros, habilite o timer:
+
+```bash
+systemctl --user enable --now nexus-backup.timer
+systemctl --user is-active nexus-backup.timer
+```
+
 - [ ] Backup manual concluído e `restic check` limpo.
-- [ ] `nexus-backup.service` roda via timer:
-  `systemctl --user start nexus-backup.service` + journal sem erro.
+- [ ] `nexus-backup.service` executado sem erro e timer ativo.
 - [ ] Retenção 7 diários / 4 semanais configurada.
 
 ### G.2 Restore drill (obrigatório)
@@ -333,6 +374,11 @@ time $NEXUS_PY --config "$SNAP/config/nexus.toml" status --json | jq '.status'
 ## Fase H — Control Plane autoritativo (T6 no host)
 
 Só execute esta fase com G concluída.
+
+Em 2026-12-03, oito testes focados de aprovação, persistência e fail-closed
+passaram localmente e no host em ambiente isolado; um teste Rust de recuperação
+de órfãos passou localmente. Eles não substituem esta validação com o gate
+autoritativo no host, que permanece desativado.
 
 ### H.1 Habilitar
 
@@ -463,8 +509,8 @@ journalctl --user -u nexus-core -p warning --since "24 hours ago"
 
 | Item | OK | Evidência |
 |---|---|---|
-| Units ativas/enabled + linger + reboot | ☐ | |
-| Socket `0600` + shutdown gracioso | ☐ | |
+| Units ativas/enabled + linger + reboot | ☑ | Fase C, 2026-12-03 |
+| Socket `0600` + shutdown gracioso | ☐ | Fase D: SIGTERM direto verificado; falta `systemctl stop` |
 | GPU/Ollama + catálogo alinhado | ☐ | |
 | Tailnet + firewall + portas fechadas | ☐ | |
 | Backup diário + `restic check` | ☐ | |

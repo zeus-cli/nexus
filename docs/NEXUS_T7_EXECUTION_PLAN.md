@@ -1,7 +1,7 @@
 # NEXUS T7 — Host principal e rede segura
 
 **Versão:** 1.0
-**Atualizado:** 2026-11-20
+**Atualizado:** 2026-12-03
 **Depende de:** T6 (concluído em 2026-11-16)
 **Bloqueia:** T8 (Identity & Permission Manager)
 **Fonte da verdade:** `ROADMAP.md` + diagrama de topologia alvo
@@ -42,10 +42,9 @@ formato de `docs/adr/`.
 | D5 | Caminho de instalação | Manter `%h/Documentos/nexus` (as units já assumem esse caminho) | Padronizar `/opt/nexus` (exige editar as 3 units) |
 | D6 | Orçamento de VRAM/modelos | **Um modelo por vez** (`OLLAMA_MAX_LOADED_MODELS=1`), contexto inicial 2048 até benchmark no host alvo | Aumentar para 4096 tokens após medir memória e latência |
 
-- [ ] **T7.0.1** Inventariar CPU, GPU/VRAM, RAM, discos, Linux e drivers do host.
-  O inventário do ambiente de desenvolvimento não substitui a validação do host
-  alvo. Detalhes identificáveis ficam fora do repositório; veja o
-  [runbook](runbooks/T7_VALIDATION.md).
+- [x] **T7.0.1** Inventariar CPU, GPU/VRAM, RAM, discos, Linux e drivers do host.
+  Inventário realizado no servidor alvo em 2026-11-30; detalhes identificáveis
+  ficam fora do repositório. Veja o [runbook](runbooks/T7_VALIDATION.md).
 - [x] **T7.0.2** Definir D1–D6 e registrar no ADR 0022. As escolhas de caminho de
   dados e orçamento de contexto são conservadoras até o inventário do host alvo.
 - [ ] **T7.0.3** Confirmar que o host será dedicado (sem uso de desktop que
@@ -70,14 +69,18 @@ formato de `docs/adr/`.
   e validar no host alvo.
 - [ ] **T7.1.4** Criar `data/` e subdiretórios com `0700`; `data/secrets` com
   `0700`; gerar token inicial com `nexus token rotate`.
-- [ ] **T7.1.5** **Habilitar linger** para o usuário (`loginctl enable-linger
+- [x] **T7.1.5** **Habilitar linger** para o usuário (`loginctl enable-linger
   nexus`) — units de usuário sem linger só sobem no login, o que não serve para
-  um servidor.
+  um servidor. `Linger=yes` confirmado no host em 2026-12-03.
 - [ ] **T7.1.6** Rodar a suíte no host definitivo e registrar os números:
   `pytest tests/` e `cargo test` no daemon. O baseline histórico do T6
   (2026-11-16) é 516 testes Python + 12 subtests e 86 testes Rust; a árvore
   atual (2026-11-28) registrou 569 testes Python + 12 subtests, 139 no daemon,
-  3 no sentinel e 3 no frontend, mas ainda falta repetir no host definitivo.
+  3 no sentinel e 3 no frontend. Em 2026-12-03, a suíte Python da revisão
+  instalada `0b77ce7` teve 568 aprovados, 1 falha e 12 subtests aprovados em
+  isolamento; o teste híbrido corrigido passou separadamente. A suíte completa
+  ainda precisa ficar verde na revisão atualizada; veja a Fase B do
+  [runbook](runbooks/T7_VALIDATION.md).
 - [ ] **T7.1.7** Validar `nexus status`, `nexus diagnostics run sys.uptime` e
   `nexus db backup`.
 
@@ -86,12 +89,12 @@ habilitado; token e diretórios privados com as permissões corretas.
 
 ---
 
-## 3. Daemon supervisionado pelo systemd (T7.2) — validação no host pendente
+## 3. Daemon supervisionado pelo systemd (T7.2) — validação parcial no host
 
 **Status no workspace (2026-11-20):** a unit `nexus-daemon`, a dependência
 soft do core, o shutdown gracioso e a cobertura de configuração/socket path
-estão presentes. A instalação, permissões reais e comportamento do systemd
-continuam pendentes no host alvo.
+estão presentes. Em 2026-12-03, boot, units instaladas, socket e reinício
+automático foram verificados no host; falta testar o `stop` do systemd.
 
 - [x] **T7.2.1** Criar `systemd/nexus-daemon.service` (user unit) com:
   `WorkingDirectory=%h/Documentos/nexus`,
@@ -112,14 +115,12 @@ continuam pendentes no host alvo.
   dois lados. A execução dos testes segue pendente no host alvo.
 - [x] **T7.2.4** Fechar o **TD-013**: tratar SIGTERM/SIGINT no daemon para
   emitir `system.stopped`, parar serviços supervisionados e sair com código 0.
-  `tokio` com feature `full` já inclui `signal`; o build existe no workspace,
-  mas a validação systemd ainda está pendente no host.
-- [ ] **T7.2.5** Validar permissões do socket (`0600`, dono `nexus`) e recusa de
-  conexão por outro UID (ex.: `sudo -u nobody`). No ambiente de desenvolvimento,
-  modo e proprietário foram confirmados em 2026-11-22; a tentativa com outro UID
-  e a validação no host alvo permanecem pendentes.
-- [ ] **T7.2.6** `systemd-analyze --user verify` limpo para as três units. Verificado
-  no ambiente de desenvolvimento em 2026-11-22; falta repetir no host alvo.
+  No host, SIGTERM direto produziu o evento e saída 0; a sequência com
+  `systemctl --user stop` continua pendente.
+- [x] **T7.2.5** Validar permissões do socket (`0600`, dono `nexus`) e recusa de
+  conexão por outro UID. Confirmado no host em 2026-12-03.
+- [x] **T7.2.6** `systemd-analyze --user verify` limpo para as três units.
+  Confirmado no host em 2026-12-03, incluindo as units de backup.
 
 **Aceite:**
 `systemctl --user is-active` = `active` e `is-enabled` = `enabled` para
@@ -151,6 +152,10 @@ socket `0600`; outro UID recebe `permission denied`.
 
 ## 5. Rede privada, TLS e firewall (T7.4)
 
+**Situação no host (2026-12-03):** o acesso administrativo por túnel SSH na
+LAN foi validado. A opção de rede privada prevista neste plano e no ADR ainda
+precisa ser alinhada à implantação antes do aceite.
+
 - [ ] **T7.4.1** Instalar Tailscale (ou WireGuard) e autenticar o host; ACLs
   restringindo o acesso aos dispositivos do owner.
 - [ ] **T7.4.2** Documentar a decisão de TLS do T7: a criptografia da tailnet cobre
@@ -174,7 +179,8 @@ dados que já existem e provar restore.
 **Status no workspace (2026-11-20):** `scripts/backup-baseline.sh`,
 `config/backup.env.example` e as units `nexus-backup.service`/`nexus-backup.timer`
 criados. O arquivo `config/backup.env` não existe e o repositório restic não foi
-configurado; faltam execução e restore drill no host alvo.
+configurado; faltam execução e restore drill no host alvo. Em 2026-12-03, o
+host continuava sem destino externo e com o timer de backup inativo.
 
 - [x] **T7.5.1** Criar `scripts/backup-baseline.sh` cobrindo:
   `nexus db backup` (event store), `.backup` SQLite de
@@ -204,6 +210,7 @@ executado e cronometrado; RPO/RTO documentados; runbook de restore escrito.
 Só habilitar `[control_plane] enabled = true` depois de T7.2–T7.5 verdes.
 
 - [ ] **T7.6.1** Rodar a suíte completa no host definitivo e anexar a saída.
+  A execução isolada de 2026-12-03 teve uma falha; veja T7.1.6.
 - [ ] **T7.6.2** Habilitar o control plane, reiniciar as units e validar o ciclo
   real: solicitação → `REQUIRES_APPROVAL` com `approval_id` do daemon → decisão →
   `CLAIMED → CONSUMED` → execução → `ExecutionComplete`.
@@ -224,12 +231,12 @@ sem gate; modo local permanece documentado como fallback explícito.
 ## 8. Documentação e encerramento (T7.7)
 
 - [x] **T7.7.1** Registrar no ADR 0022 as decisões baseline de host, rede, TLS,
-  backup e autoridade. Inventário e validação operacional do host alvo continuam
-  pendentes no T7.0/T7.2–T7.6.
+  backup e autoridade. A validação operacional do host alvo segue em T7.2–T7.6.
 - [ ] **T7.7.2** Runbook operacional: start/stop, rotação de token, restore,
   diagnóstico de daemon indisponível.
 - [ ] **T7.7.3** Registrar evidências em `docs/runbooks/T7_VALIDATION.md`
-  (comando + saída + data). **Template criado em 2026-11-16**; preencher no host.
+  (comando + saída + data). As evidências parciais de 2026-12-03 estão
+  registradas; faltam os aceites restantes.
 - [ ] **T7.7.4** Atualizar `ROADMAP.md` (T7 concluído) e a seção de topologia do
   `NEXUS_MASTER_ARCHITECTURE.md`.
 
@@ -240,8 +247,9 @@ runbook.
 
 ## 9. Definition of Done (T7)
 
-- [ ] Três serviços `active`/`enabled`, subindo no boot, com linger.
-- [ ] Daemon com shutdown gracioso e socket `0600` validado.
+- [x] Três serviços `active`/`enabled`, subindo no boot, com linger.
+- [ ] Daemon com shutdown gracioso e socket `0600` validado (`stop` via
+  systemd ainda pendente).
 - [ ] GPU/Ollama operacionais e catálogo alinhado à config.
 - [ ] Nenhuma porta do NEXUS exposta na LAN; acesso remoto só pela tailnet.
 - [ ] Backup diário criptografado + restore drill cronometrado.

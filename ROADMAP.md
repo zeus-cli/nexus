@@ -1,6 +1,6 @@
 # Roadmap do NEXUS
 
-**Atualizado:** 2026-11-22
+**Atualizado:** 2026-12-03
 **Fonte de arquitetura-alvo:** diagrama de topologia e
 [`docs/NEXUS_MASTER_ARCHITECTURE.md`](docs/NEXUS_MASTER_ARCHITECTURE.md)
 
@@ -8,14 +8,15 @@ Legenda: [x] concluído no código/documentação; [ ] pendente ou parcial.
 Uma entrega operacional só é concluída quando seus critérios no plano e no
 runbook foram comprovados no host alvo.
 
-## Estado atual — 2026-11-22
+## Estado atual — 2026-12-03
 
 - **T6 concluído no código:** o daemon Rust pode ser autoridade final de
   execução; o modo é opt-in e está desativado em `config/nexus.toml`.
-- **T7 em andamento:** ADR 0022, units do daemon/backup e script baseline estão
-  no workspace. No ambiente de desenvolvimento, core/daemon/sentinel estão
-  ativos, `/health` responde e `systemd-analyze --user verify` passou; o host
-  alvo ainda precisa de validação operacional.
+- **T7 em andamento:** boot, serviços, linger, socket e reinício do daemon
+  foram verificados no servidor. O backup externo, o restore, o gate
+  autoritativo e o soak de 72 h continuam pendentes. A revisão instalada
+  (`0b77ce7`) tem alterações locais preservadas; sua suíte isolada apresentou
+  uma falha em um teste corrigido na revisão atual.
 - **T8 parcial:** catálogo, store Rust, IPC, CLI do owner e rotas locais owner-
   scoped estão no workspace. Pairing P-256, rotação de refresh com prova da
   chave, access token opaco com validação imediata e `/identity/self` passaram
@@ -32,9 +33,9 @@ runbook foram comprovados no host alvo.
   execução quando o daemon está indisponível. Entrega de código registrada em
   2026-11-16; validação operacional no host alvo pertence ao T7. **Depende de:** T5.
 - [ ] **T7 — Host principal e rede segura.** Provisionar o servidor alvo,
-  serviços systemd, GPU/Ollama, rede privada, firewall e backup baseline com
-  restore comprovado. Units e script estão preparados; inventário,
-  configuração e validação no host continuam pendentes. **Depende de:** T6.
+  serviços systemd, GPU/Ollama, acesso doméstico por SSH e backup baseline com
+  restore comprovado. Inventário e inicialização foram verificados; faltam o
+  backup externo e as validações operacionais restantes. **Depende de:** T6.
   **Plano:** [`docs/NEXUS_T7_EXECUTION_PLAN.md`](docs/NEXUS_T7_EXECUTION_PLAN.md).
 - [ ] **T8 — Identidade e permissões.** T8.1–T8.4 implementados no workspace;
   pairing P-256, rotação PoP, anti-replay/reuse e access token com lookup no
@@ -97,9 +98,8 @@ backup baseline no T7 e DR completo no T19.
 
 - [ ] **Nomes unificados:** remover nomes de logger/database `zeus` (TD-001,
   TD-010).
-- [ ] **Validação de implantação:** core/sentinel têm evidência histórica no
-  ambiente de desenvolvimento; validar daemon, core e sentinel no host alvo
-  (T7).
+- [ ] **Validação de implantação:** daemon, core e sentinel voltaram após o
+  reboot do host; faltam suíte verde, backup/restore e os demais aceites do T7.
 - [x] **Ambiente Python/Rust:** `pyproject.toml`, lockfile e toolchains do
   projeto existem para o ambiente Linux alvo.
 
@@ -146,12 +146,17 @@ backup baseline no T7 e DR completo no T19.
   estáticos limpos. Veja os documentos históricos correspondentes.
 - **T6, 2026-11-16:** ADR 0021 registra 516 testes Python + 12 subtests e 86
   testes Rust no daemon.
-- **2026-11-22:** suíte atual: 569 testes Python + 12 subtests, 139 testes Rust
+- **2026-11-22:** suíte da época: 569 testes Python + 12 subtests, 139 testes Rust
   e 3 testes de runtime do frontend. Inclui pairing/refresh P-256 integrado ao
   daemon real, rotação, anti-replay/reuse, lookup de access e migração do schema
   v2 para v3. `ruff`, `cargo fmt --check` e `git diff --check` passaram. A
   validação dos serviços no ambiente de desenvolvimento não substitui a
   validação no host alvo.
-- A suíte valida o código no workspace, mas não cobre o aceite físico do T7,
-  restore de backup, conexão IPC sob outro UID, cliente móvel real ou a
-  autorização por dispositivo integrada a todas as rotas do gateway (T8/T9).
+- **2026-12-03:** no servidor, a suíte Python da revisão `0b77ce7` teve 568
+  testes aprovados, 1 falha e 12 subtests aprovados em ambiente isolado. O teste
+  híbrido antigo exigia um modelo indisponível nesse ambiente; o teste corrigido
+  da revisão atual passou isoladamente contra o código instalado. Detalhes no
+  [runbook](docs/runbooks/T7_VALIDATION.md).
+- As suítes não substituem o restore real, o aceite operacional completo do T7,
+  o cliente móvel real ou a autorização por dispositivo em todas as rotas do
+  gateway (T8/T9).
